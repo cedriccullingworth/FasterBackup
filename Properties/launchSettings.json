@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "RoboCopyBackup": {
+      "commandName": "Project",
+      "commandLineArgs": "\"D:\\Projects\"\r\n\"E:\\Projects (Backup)\" \r\n\"C:\\Program Files\\SyncToy 2.1\\Projects.log\""
+    }
+  }
+}

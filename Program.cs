@@ -1,68 +1,89 @@
 ﻿// This is only for backing up non-binary folders, i.e. executables and related files are deliberately excluded
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
-using System.Reflection;
+using System.IO;
 
 using SBS.Utilities;
 
-// The objective is to beat how long it takes SyncToy to back up project folders:
-// SyncToy run took 00:48:24:930. ( 1 Jan 2026 )
-
 DateTime startTimeUtc = DateTime.UtcNow;
 
-string appPath = Assembly.GetExecutingAssembly( ).Location;
-appPath = appPath[ ..appPath.LastIndexOf( "." ) ] + $"{DateTime.UtcNow.ToString("yyyyMMddTHHmmss")}.log";
-Logger.LogPath = appPath;
-//Console.WriteLine( $"Log file is {Logger.LogPath}" );
-string sourceDirectory = "D:\\Projects";
-string targetDirectory = "E:\\TestBackup\\Projects";
-//targetDirectory = "E:\\TestBackup";
+// Expected args: <Source folder> <Target folder> <Log file path>
+if ( args.Length == 3 )
+{
+    Console.WriteLine( "RocoCopyBackup is running..." );
+    string sourceArg = args[ 0 ];
+    string targetArg = args[ 1 ];
+    string logFileArg = args[ 2 ];
+    Logger.LogPath = logFileArg;
+    RenameExistingLog( );
 
-//if ( !targetDirectory.EndsWith( sourceDirectory.Substring(sourceDirectory.LastIndexOf("\\") )))
-//{
-//    targetDirectory += sourceDirectory.Substring( sourceDirectory.LastIndexOf( "\\" ) );
-//}
+    List<DirectoryToBackup> directories = GetDirectories( sourceArg, targetArg );
+    DoRoboCopy( sourceArg, targetArg, true );
+    // Consider running this per main folder to give more control when run manually? See /LEV:n :: only copy the top n LEVels of the source directory tree. Then no /E switch for the header folder
+    foreach ( var mainDirectory in directories )
+    {
+        DoRoboCopy( mainDirectory.sourcePath, mainDirectory.destinationPath );
+    }
 
-DoRoboCopy( sourceDirectory, targetDirectory );
+    return;
+}
+else // Help if no arguments were provided
+{
+    Console.WriteLine( "RoboCopyBackup.exe <Source folder> <Target folder> <Log file path>" );
+    Console.WriteLine( "e.g.    RoboCopyBackup.exe \"D:\\Projects\" \"E:\\Projects (Backup)\" \"C:\\Program Files\\SyncToy 2.1\\Projects.log\"" );
+    Console.ReadLine( );
+}
 
-DateTime endTimeUtc = DateTime.UtcNow;
-
-var timeTaken = endTimeUtc - startTimeUtc;
-Logger.Log( "RoboCopyBackup", $"RoboCopyBackup run took {timeTaken.Hours}:{timeTaken.Minutes}:{timeTaken.Seconds}:{timeTaken.Milliseconds}. ( 2 Jan 2026 )" );
-// Without /MT
-// 2026-01-02 13:04:49:624UTC 	RoboCopyBackup	RoboCopyBackup run took 0:21:26:923. ( 2 Jan 2026 )
-
-// Now with /MT
 return;
+
 
 // Local functions
 
-bool DoRoboCopy( string source, string destination )
+List<DirectoryToBackup> GetDirectories( string sourceRoot, string destinationRoot )
 {
-    //string command = $"\"C:\\Program Files\\TeraCopy>teracopy.exe\" copy {source} {destination} /OverwriteAll";
+    List<DirectoryToBackup> directoryList = new List<DirectoryToBackup>( );
+//    DirectoryInfo diSourceRoot = new DirectoryInfo( sourceRoot );
+//    DirectoryInfo diDestinationRoot = new DirectoryInfo( destinationRoot );
+    foreach ( string directory in Directory.GetDirectories( sourceRoot, "*", SearchOption.TopDirectoryOnly ) )
+    {
+        string sourcePath = directory;
+        string destinationPath = destinationRoot + directory[ directory.LastIndexOf( "\\" ).. ];
+        directoryList.Add( new DirectoryToBackup( sourcePath, destinationPath ) );
+    }
+
+    return directoryList;
+}
+
+
+bool DoRoboCopy( string source, string destination, bool sourceContentsOnly = false )
+{
     try
     {
         List<string> roboCopyArguments =
             [
-                source,
-                destination,
-                "/E",   // copy subdirectories, including Empty ones
-                "/B",   // copy files in Backup mode
+                $"\"{source}\"",
+                $"\"{destination}\"",
+                sourceContentsOnly ? "" : "/E",   // copy subdirectories, including Empty ones
+                "/B",           // copy files in Backup mode
                 "/COMPRESS",    // Request network compression during file transfer, if applicable
                 "/COPY:DAT",    // D=Data, A=Attributes, T=Timestamps
-                $"/LOG+:{Logger.LogPath}",  // Apeend to our log file (replace with one file per execution of this app)
-                // "/MT:8",  // Do multi-threaded copies with 8 threads // There was no significant benefit from using this
-                "/NFL", // Don't log details of individual files
-                "/NP",  // Don't display percentage copied
-                "/R:1", // Retry once only
-                "/XD bin obj", // Exclude bin and obj directories
-                "/XO"  // EXclude Older
+                $"/LOG+:\"{Logger.LogPath}\"",  // Output status to LOG file // Any existing log file is renamed above
+                // "/MT:8",     // Do multi-threaded copies with 8 threads // There was no significant benefit from using this
+                "/NDL",         // Don't log details of individual directories
+                // "/NFL",      // Don't log details of individual files
+                "/NP",          // Don't display percentage copied
+                "/R:1",         // Retry once only
+                "/XD bin obj packages", // Exclude bin and obj directories // Consider adding "packages"
+                $"/XF {Logger.LogPath} synctoy*", // Don't copy the log file if its in the path being copied
+                "/XO",          // EXclude Older
+                "/XX",          // Trying to prevent the “extra file” message from being logged
             ];
+
         using ( Process process = new Process( ) )
         {
-            //process.StartInfo.WorkingDirectory = "C:\\Program Files\\TeraCopy";
             process.StartInfo.FileName = "robocopy.exe";
             process.StartInfo.Arguments = string.Join( " ", roboCopyArguments ); // $"/E /B /R:1 /XO {source} {destination} /LOG+:{Logger.LogPath} /NFL";
-            //process.StartInfo.ArgumentList = roboCopyArguments;
             process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
             process.StartInfo.CreateNoWindow = true;
             process.StartInfo.UseShellExecute = false;
@@ -73,14 +94,34 @@ bool DoRoboCopy( string source, string destination )
             process.WaitForExit( );
         }
 
-        Logger.Log( $"DoRoboCopy", $"Copied {source} to {destination} Successfully" );
+        var timeTaken = DateTime.UtcNow - startTimeUtc;
+        string timeTakenString = timeTaken.Hours > 0 ? $"{ timeTaken.Hours } hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
+        Logger.Log( "RoboCopyBackup", $"Run took {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}
 
         return true;
     }
     catch ( Exception ex )
     {
-        Logger.Log( $"DoRoboCopy Failed: {source}", ex.Message );
+        string errorDetails = StringUtilities.ExceptionMessage( "", ex );
+        Logger.Log( $"DoRoboCopy Failed: {source}", errorDetails );
     }
 
     return false;
 }
+
+static void RenameExistingLog( )
+{
+    // Rename any existing log file
+    if ( File.Exists( Logger.LogPath ) )
+    {
+        FileSystemInfo fsi = new FileInfo( Logger.LogPath );
+        string newName = Logger.LogPath.Replace( ".log", $"_{fsi.LastWriteTimeUtc.ToString( "yyyyMMddTHHmmss" )}.log" );
+        try
+        {
+            File.Move( Logger.LogPath, newName );
+        }
+        catch { }
+    }
+}
+
+record DirectoryToBackup( string sourcePath, string destinationPath );
