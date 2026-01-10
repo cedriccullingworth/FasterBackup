@@ -2,21 +2,41 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net9.0-windows</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <PublishAot>True</PublishAot>
-	<PublishTrimmed>True</PublishTrimmed>
+    <PublishAot>False</PublishAot>
+	<PublishTrimmed>False</PublishTrimmed>
+	<ProduceReferenceAssembly>False</ProduceReferenceAssembly>
+	<TargetFrameworks>net9.0-windows</TargetFrameworks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Production\**" />
+    <EmbeddedResource Remove="Production\**" />
+    <None Remove="Production\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Remove="LinqExt.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="SBS.Utilities">
-      <HintPath>..\SBS.Utilities\bin\Release\net9.0\SBS.Utilities.dll</HintPath>
-    </Reference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.11">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.11" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="9.0.11" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>
