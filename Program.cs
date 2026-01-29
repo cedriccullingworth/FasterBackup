@@ -29,27 +29,25 @@ DeleteOldLogFiles( oldestLogFileDateToKeep );
 
 #endregion Delete older log files
 
+ArchiveExistingLogFiles( );
+
 #region Back Up All User Databases on All SQL Server Instances
 /* 
  * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
  * The backup files are named <DatabaseName>.bak
 */
 
-LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
-DateTime startTimeUtc = DateTime.UtcNow;
-WriteLog( LogPath, $"Finding SQL Server instances." );
-List<SqlServerInstance> servers = ListSqlServerInstances( );
-servers.AddRange( ListLocalDBInstances( out string error ) );
-WriteLog( LogPath, "Finished finding SQL Server instances." );
+////LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
 
-List<string> messages = BackupAllDatabases( ref servers );
+////DateTime startTimeUtc = DateTime.UtcNow;
+////WriteLog( LogPath, $"Finding SQL Server instances" );
+////List<SqlServerInstance> servers = ListSqlServerInstances( );
+////servers.AddRange( ListLocalDBInstances( out string error ) );
+////WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
 
-foreach ( string message in messages )
-{
-	WriteLog( LogPath, message );
-}
+////BackupAllDatabases( ref servers );
 
-WriteLog( LogPath, $"Starting database backups." );
+////WriteLog( LogPath, $"Finished all database backups" );
 
 #endregion Back Up All User Databases on All SQL Server Instances
 
@@ -60,6 +58,6 @@ DoDirectoryBackups( ref backupList, LogPath );
 
 #endregion Back up all directories in DbSet DirectoriesToBackup
 
-var timeTaken = DateTime.UtcNow - startTimeUtc;
-string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
-WriteLog( LogPath, $"Backups Completed in {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}
+//var timeTaken = DateTime.UtcNow - startTimeUtc;
+//string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
+//WriteLog( LogPath, $"Backups Completed in {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}
