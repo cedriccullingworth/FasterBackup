@@ -1,68 +1,65 @@
 ﻿// This is only for backing up non-binary folders, i.e. executables and related files are deliberately excluded
+
+// Replaced backing up SQLData and SQLLogs with database dumps of all attached databases to all running SQL Server instances
+// Remove \\SBSNB1\DatabasesSBSNB2\SQLData and \\SBSNB1\DatabasesSBSNB2\SQLLogs once done as SBSNB1 is low on disk space
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 
 using RoboCopyBackup.Models;
 
-// using SBS.Utilities;
-
 using static RoboCopyBackup.Functions;
 
-DateTime startTimeUtc = DateTime.UtcNow;
-
+#region Read Settings
 ApplicationDirectory = GetSetting( "ApplicationDirectory" ); // "D:\\Projects\\RoboCopyBackup\\Production";
-List <DirectoryToBackup> backupList = ReadBackupList( /*applicationDirectory, "RoboCopyBackupList.csv"*/ );
-DateTime oldestDateToKeep = DateTime.Today.AddDays( -1 ); // 24 hours before midnight last night
+LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\RoboCopyBackup\\Production\\Logs";
+LogFileDaysToKeep = Convert.ToInt32( GetSetting( "LogFileDaysToKeep" ) );
 
-Console.WriteLine( "RocoCopyBackup is running..." );
-// Delete older log files
-DeleteOldLogFiles( oldestDateToKeep );
-
-// Later...keep everything in a LocalDb
-foreach ( DirectoryToBackup directory in backupList )
+if ( !Directory.Exists( LogFileDirectory ) )
 {
-    startTimeUtc = DateTime.UtcNow;
-    string logPath = GetLogFilePath( directory );
-    DateTime lastRun = File.GetCreationTimeUtc( logPath ).Date;
-    // Logger.LogPath = logPath;
-
-    if ( File.Exists( logPath ) )
-    {
-        // Rename existing log file
-        ArchiveExistingFile( logPath );
-    }
-
-    // If DayOfWeek has been set for the entry, only run if its that day or hasn't run for more than a week
-    if ( directory.DayOfWeek > 0 )
-    {
-        if ( ( (int)DateTime.Today.DayOfWeek ) != ( (int)directory.DayOfWeek ) && ( DateTime.Today - lastRun ).TotalDays < 7 )
-        {
-            WriteLog( logPath, $"Skipping backup from \"{directory.SourcePath}\" to \"{directory.DestinationPath}\" as it is scheduled to run on {(DayOfWeek)directory.DayOfWeek}s and was last run on {lastRun.DayOfWeek} {lastRun.ToString( "dd MMM" )}." );
-            continue;
-        }
-    }
-
-    if ( directory.StopSqlServer )
-    {
-        WriteLog( logPath, $"Stopping SQL Server service prior to backup of \"{directory.SourcePath}\" to \"{directory.DestinationPath}\"." );
-        StopService( "MSSQLSERVER", logPath );
-    }
-
-    DoRoboCopy( logPath, directory.SourcePath, directory.DestinationPath, true );
-    List<DirectoryToBackup> directories = GetDirectories( directory.SourcePath, directory.DestinationPath );
-    foreach ( var mainDirectory in directories )
-    {
-        DoRoboCopy( logPath, mainDirectory.SourcePath, mainDirectory.DestinationPath );
-    }
-
-    var timeTaken = DateTime.UtcNow - startTimeUtc;
-    string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
-    WriteLog( logPath, $"Run took {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}
-    if ( directory.StopSqlServer && !IsServiceRunning( "MSSQLSERVER" ) )
-    {
-        WriteLog( logPath, $"Starting SQL Server service." );
-        StartService( "MSSQLSERVER", logPath );
-    }
+	Directory.CreateDirectory( LogFileDirectory );
 }
+
+#endregion Read Settings
+
+#region Delete older log files
+
+DateTime oldestLogFileDateToKeep = DateTime.Today.AddDays( -LogFileDaysToKeep ); // LogFileDaysToKeep * 24 hours before midnight last night
+DeleteOldLogFiles( oldestLogFileDateToKeep );
+
+#endregion Delete older log files
+
+#region Back Up All User Databases on All SQL Server Instances
+/* 
+ * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
+ * The backup files are named <DatabaseName>.bak
+*/
+
+LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
+DateTime startTimeUtc = DateTime.UtcNow;
+WriteLog( LogPath, $"Finding SQL Server instances." );
+List<SqlServerInstance> servers = ListSqlServerInstances( );
+servers.AddRange( ListLocalDBInstances( out string error ) );
+WriteLog( LogPath, "Finished finding SQL Server instances." );
+
+List<string> messages = BackupAllDatabases( ref servers );
+
+foreach ( string message in messages )
+{
+	WriteLog( LogPath, message );
+}
+
+WriteLog( LogPath, $"Starting database backups." );
+
+#endregion Back Up All User Databases on All SQL Server Instances
+
+#region Back up all directories in DbSet DirectoriesToBackup
+
+List<DirectoryToBackup> backupList = ReadBackupList( /*applicationDirectory, "RoboCopyBackupList.csv"*/ );
+DoDirectoryBackups( ref backupList, LogPath );
+
+#endregion Back up all directories in DbSet DirectoriesToBackup
+
+var timeTaken = DateTime.UtcNow - startTimeUtc;
+string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
+WriteLog( LogPath, $"Backups Completed in {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}

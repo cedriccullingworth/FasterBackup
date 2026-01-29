@@ -7,10 +7,10 @@ public partial class DirectoryToBackup
 {
     public DirectoryToBackup( string sourcePath, string destinationPath, bool stopSqlServer = false, int? dayOfWeek = null )
     {
-        SourcePath = sourcePath;
-        DestinationPath = destinationPath;
+        this.SourcePath = sourcePath;
+        this.DestinationPath = destinationPath;
         this.StopSqlServer = stopSqlServer;
-        DayOfWeek = dayOfWeek;
+        this.DayOfWeek = dayOfWeek;
     }
 
     [Key]
