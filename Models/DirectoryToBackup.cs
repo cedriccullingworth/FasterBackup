@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace RoboCopyBackup.Models;
+namespace FasterBackup.Models;
 
 public partial class DirectoryToBackup
 {

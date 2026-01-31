@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using RoboCopyBackup;
+using FasterBackup;
 
 #nullable disable
 
-namespace RoboCopyBackup.Migrations
+namespace FasterBackup.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
     [Migration("20260108104615_InitialCreate")]
@@ -24,7 +24,7 @@ namespace RoboCopyBackup.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("RoboCopyBackup.Models.DirectoryToBackup", b =>
+            modelBuilder.Entity( "FasterBackup.Models.DirectoryToBackup", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -54,7 +54,7 @@ namespace RoboCopyBackup.Migrations
                     b.ToTable("DirectoriesToBackup");
                 });
 
-            modelBuilder.Entity("RoboCopyBackup.Models.Setting", b =>
+            modelBuilder.Entity( "FasterBackup.Models.Setting", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()

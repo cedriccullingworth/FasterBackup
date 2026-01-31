@@ -4,9 +4,9 @@ using System.IO;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
-using RoboCopyBackup.Models;
+using FasterBackup.Models;
 
-namespace RoboCopyBackup;
+namespace FasterBackup;
 
 internal class DatabaseContext : DbContext
 {

@@ -7,12 +7,12 @@ using System.Linq;
 using System.Management;
 using System.ServiceProcess;
 
+using FasterBackup.Models;
+
 using Microsoft.Data.Sql;
 using Microsoft.Data.SqlClient;
 
-using RoboCopyBackup.Models;
-
-namespace RoboCopyBackup;
+namespace FasterBackup;
 
 internal static class Functions
 {
@@ -58,67 +58,122 @@ internal static class Functions
 
 	internal static void BackupAllDatabases( ref List<SqlServerInstance> sqlServers )
 	{
+		/*
+		 * SBSNB2,MSSQL2025
+		 * SBSNB2,""
+		 * (LocalDB),MSSQLLocalDB
+		 * (LocalDB),ProjectModels
+
+		 */
 		string messages = EnsureDirectoryExists( ref sqlServers, GetSetting( "DbBackupDirectory" ) ?? "D:\\SQLDumps" );
 		if ( !string.IsNullOrEmpty( messages ) )
 			WriteLog( LogPath, messages );
 
 		foreach ( SqlServerInstance sqlServer in sqlServers )
 		{
-			if ( !BackupAllDatabases( sqlServer ) )
-				WriteLog( LogPath, $"BackupAllDatabases: A backup failed for SQL Server instance: {sqlServer.ServerName}\\{sqlServer.InstanceName}" );
+			LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
+			string serverIdentifier = "";
+
+			if ( string.IsNullOrEmpty( sqlServer.InstanceName ) )
+			{
+				// Default instance
+				serverIdentifier = sqlServer.ServerName;
+			}
+			else
+			{
+				serverIdentifier = $"{sqlServer.ServerName}\\{sqlServer.InstanceName}";
+			}
+
+			if ( CanConnect( serverIdentifier ) )
+			{
+				if ( string.IsNullOrEmpty( sqlServer.InstanceName ) )
+					WriteLog( LogPath, $"SQL Server Backup of user databases on the {sqlServer.ServerName} default instance is starting" );
+				else
+					WriteLog( LogPath, $"SQL Server Backup of user databases on the {sqlServer.ServerName}\\{sqlServer.InstanceName} instance is starting" );
+
+				if ( !BackupAllDatabases( sqlServer, serverIdentifier ) )
+				{
+					WriteLog( LogPath, $"BackupAllDatabases: A SQL Server backup failed for SQL Server instance: {sqlServer.ServerName}\\{sqlServer.InstanceName}" );
+					File.Move( LogPath, LogPath.Replace( ".log", " - FAILED.log" ), true );
+				}
+			}
+			else
+				WriteLog( LogPath, $"Cannot connect to SQL Server instance: {serverIdentifier}. Skipping database backup." );
 		}
 	}
 
-	internal static bool BackupAllDatabases( SqlServerInstance instance )
+	internal static bool BackupAllDatabases( SqlServerInstance instance, string serverIdentifier )
 	{
 		bool succeeded = false;
-		string serverIdentifier = "";
+		//		string serverIdentifier = "";
 		string backupDirectory = GetSetting( "DbBackupDirectory" ) ?? "D:\\SQLDumps";
 		int lifeTimeDays = Convert.ToInt32( GetSetting( "DbBackupLifeDays" ) ?? "30" );
 		DateTime startTimeUtc = DateTime.UtcNow;
 
-		if ( string.IsNullOrEmpty( instance.InstanceName ) )
-		{
-			// Default instance
-			serverIdentifier = instance.ServerName;
-		}
-		else
-		{
-			serverIdentifier = $"{instance.ServerName}\\{instance.InstanceName}";
-		}
+		//if ( string.IsNullOrEmpty( instance.InstanceName ) )
+		//{
+		//	// Default instance
+		//	serverIdentifier = instance.ServerName;
+		//}
+		//else
+		//{
+		//	serverIdentifier = $"{instance.ServerName}\\{instance.InstanceName}";
+		//}
 
-		if ( CanConnect( serverIdentifier ) )
+		//if ( CanConnect( serverIdentifier ) )
+		//{
+		//WriteLog( LogPath, $"Starting database backups on {serverIdentifier}" );
+		using ( SqlConnection connection = new SqlConnection( $"Server={serverIdentifier};Integrated Security=true;TrustServerCertificate=True;" ) )
 		{
-			WriteLog( LogPath, $"Starting database backups on {serverIdentifier}" );
-			using ( SqlConnection connection = new SqlConnection( $"Server={serverIdentifier};Integrated Security=true;TrustServerCertificate=True;" ) )
-			{
-				string[] doNotBackupList = [ "master", "tempdb", "msdb", "model" ];
+			string[] doNotBackupList = [ "master", "tempdb", "msdb", "model" ];
+			if ( connection.State != ConnectionState.Open )
 				connection.Open( );
-				// Get list of databases
-				DataTable databases = connection.GetSchema( "Databases" );
-				foreach ( DataRow database in databases.Rows )
-				{
-					string databaseName = database.Field<string>( "database_name" ) ?? "";
 
-					// Skip system databases
-					if ( doNotBackupList.Contains( databaseName ) )
-						continue;
-
-					WriteLog( LogPath, $"Backing up database: {databaseName} on server: {serverIdentifier}" );
-
-					// Actual backup logic is in BackupDatabase
-					string message = string.Empty;
-					BackupDatabase( connection, serverIdentifier, databaseName, backupDirectory, lifeTimeDays, ref message );
-					if ( !string.IsNullOrEmpty( message ) )
-						WriteLog( LogPath, message );
-				}
-
-				succeeded = true;
+			// Get list of databases
+			List<string> databases = GetUserDatabases( connection, doNotBackupList );
+			if ( databases.Count < 1 )
+			{
 				connection.Close( );
-				WriteLog( LogPath, $"SQL Server Backup of all databases on server: {serverIdentifier} completed successfully\r\n" );
-				LogTimeElapsed( LogPath, startTimeUtc );
+				WriteLog( LogPath, $"No user databases were found on server: {serverIdentifier}. Nothing to back up.\r\n" );
+				return true;
 			}
+
+			// If we have user databases, log progress in an instance-specific log file
+			string instanceFileName = $"Databases {instance.ServerName}.log";
+			if ( instance.InstanceName != "" )
+				instanceFileName = $"Databases {instance.ServerName.Replace( "(", "" ).Replace( ")", "" )}({instance.InstanceName}).log"; // Log file for database backups
+
+			WriteLog( LogPath, $"Individual database backup details will be logged in {instanceFileName}" );
+			LogPath = $"{LogFileDirectory}\\{instanceFileName}";
+
+			//if ( string.IsNullOrEmpty( instance.InstanceName ) )
+			//	LogPath = $"{LogFileDirectory}\\Databases {instance.ServerName}.log"; // Log file for database backups
+			//else
+			//	LogPath = $"{LogFileDirectory}\\Databases {instance.ServerName.Replace( "(", "" ).Replace( ")", "" )}({instance.InstanceName}).log"; // Log file for database backups
+
+			foreach ( string database in databases )
+			{
+				//				string databaseName = database.Field<string>( "database_name" ) ?? "";
+
+				//// Skip system databases
+				//if ( doNotBackupList.Contains( databaseName ) )
+				//	continue;
+
+				WriteLog( LogPath, $"{database}: SQL Server Backup started" );
+
+				// Actual backup logic is in BackupDatabase
+				string message = string.Empty;
+				BackupDatabase( connection, serverIdentifier, database, backupDirectory, lifeTimeDays, ref message );
+				if ( !string.IsNullOrEmpty( message ) )
+					WriteLog( LogPath, message );
+			}
+
+			succeeded = true;
+			connection.Close( );
+			LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
+			LogElapsedTime( LogPath, startTimeUtc, serverIdentifier );
 		}
+		//}
 
 		return succeeded;
 	}
@@ -161,29 +216,30 @@ internal static class Functions
 				int result = command.ExecuteNonQuery( );
 				if ( result < 0 )
 				{
-					WriteLog( LogPath, $"Backup succeeded for database: {databaseName} on server: {serverIdentifier}" );
+					WriteLog( LogPath, $"{databaseName}: SQL Server Backup succeeded" );
 					// Backup succeeded, now verify
 					command.CommandText = verifyCommand;
 					result = command.ExecuteNonQuery( );
 					if ( result < 0 )
 					{
-						WriteLog( LogPath, $"Verification succeeded for database: {databaseName} on server: {serverIdentifier}" );
+						WriteLog( LogPath, $"{databaseName}: SQL Server Backup Verification succeeded\r\n" );
 						connection.Close( );
 						// Verify succeeded
 						return true;
 					}
 					else
-						WriteLog( LogPath, $"Verification FAILED for database: {databaseName} on server: {serverIdentifier}" );
+						WriteLog( LogPath, $"{databaseName}: SQL Server Backup Verification FAILED\r\n" );
 				}
 				else
-					WriteLog( LogPath, $"Backup FAILED for database: {databaseName} on server: {serverIdentifier}" );
+					WriteLog( LogPath, $"{databaseName}: SQL Server Backup FAILED\r\n" );
 			}
 
 			connection.Close( );
 		}
 		catch ( Exception ex )
 		{
-			error = $"BackupDatabase: Backup of {databaseName} Failed: " + ex.Message;
+			string errorDetails = ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
+			WriteLog( LogPath, $"{databaseName}: SQL Server Backup FAILED with error: {errorDetails}\r\n" );
 		}
 
 		return false;
@@ -290,17 +346,27 @@ internal static class Functions
 				DateTime startTimeUtc = DateTime.UtcNow;
 				WriteLog( LogPath, $"Backing up \"{directory.SourcePath}\" to \"{directory.DestinationPath}\"" );
 
-				DoRoboCopy( LogPath, directory.SourcePath, directory.DestinationPath, true );
-
-				List<DirectoryToBackup> directories = GetDirectories( directory.SourcePath, directory.DestinationPath );
-
-				foreach ( var mainDirectory in directories )
+				try
 				{
-					DoRoboCopy( LogPath, mainDirectory.SourcePath, mainDirectory.DestinationPath );
-				}
+					DoRoboCopy( LogPath, directory.SourcePath, directory.DestinationPath, true );
 
-				WriteLog( LogPath, $"Backup of from \"{directory.SourcePath}\" to \"{directory.DestinationPath}\" completed successfully" );
-				LogTimeElapsed( LogPath, startTimeUtc );
+					List<DirectoryToBackup> directories = GetDirectories( directory.SourcePath, directory.DestinationPath );
+
+					foreach ( var mainDirectory in directories )
+					{
+						DoRoboCopy( LogPath, mainDirectory.SourcePath, mainDirectory.DestinationPath );
+					}
+
+					WriteLog( LogPath, $"Backup of from \"{directory.SourcePath}\" to \"{directory.DestinationPath}\" completed successfully" );
+					LogElapsedTime( LogPath, startTimeUtc );
+				}
+				catch ( Exception ex )
+				{
+					string errorDetails = "DoDirectoryBackups: " + ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
+					WriteLog( LogPath, errorDetails );
+					WriteLog( LogPath, $"Backup FAILED from \"{directory.SourcePath}\" to \"{directory.DestinationPath}\"" );
+					File.Move( LogPath, LogPath.Replace( ".log", " - FAILED.log" ), true );
+				}
 			}
 		}
 	}
@@ -365,13 +431,13 @@ internal static class Functions
 		{
 			Directory.CreateDirectory( directory );
 			// Take ownership of the new directory
-			// "takeown /F D:\SQLDumps\RoboCopyBackup /R /D Y"
+			// "takeown /F D:\SQLDumps\FasterBackup /R /D Y"
 			TakeOwnership( directory, out string takeOwnError );
 			if ( takeOwnError != string.Empty )
 				statusMessages.Add( $"TakeOwnership error: {takeOwnError}" );
 
 			// Get the service account user name
-			// "icacls \"D:\\SQLDumps\\RoboCopyBackup\" /GRANT \"NT SERVICE\\MSSQLSERVER\":(OI)(CI)(F)"
+			// "icacls \"D:\\SQLDumps\\FasterBackup\" /GRANT \"NT SERVICE\\MSSQLSERVER\":(OI)(CI)(F)"
 
 			// Identify all accounts needing access for database dumps
 			List<WindowsUser> serviceAccounts = allInstances.Select( s => s.ServiceAccount ).Distinct( ).ToList( );
@@ -406,7 +472,7 @@ internal static class Functions
 		{
 			Directory.CreateDirectory( directory );
 			// Take ownership of the new directory
-			// "takeown /F D:\SQLDumps\RoboCopyBackup /R /D Y"
+			// "takeown /F D:\SQLDumps\FasterBackup /R /D Y"
 			WindowsUser? account = ServiceAccounts.FirstOrDefault( f => f.Domain == Environment.MachineName );
 			TakeOwnership( directory, out string takeOwnError );
 			if ( takeOwnError != string.Empty )
@@ -494,6 +560,24 @@ internal static class Functions
 							.First( f => f.Name == name )
 							.Value
 			: "";
+	}
+
+	private static List<string> GetUserDatabases( SqlConnection connection, string[] doNotBackupList )
+	{
+		DataTable databases = connection.GetSchema( "Databases" );
+		/*List<string> databaseNames =*/
+		return databases.AsEnumerable( )
+			 .Select( r => r.Field<string>( "database_name" ) ?? "" )
+			 .Where( w => !doNotBackupList.Contains( w ) )
+			 .ToList( );
+		//foreach ( string databaseName in databaseNames )
+		//{
+		//	//string databaseName = database.Field<string>( "database_name" ) ?? "";
+		//	if ( doNotBackupList.Contains( databaseName ) )
+		//		databaseNames.Remove( databaseName );
+		//}
+
+		//return databaseNames;
 	}
 
 	internal static string IdentifyCurrentUser( out string error )
@@ -705,11 +789,15 @@ internal static class Functions
 		return results;
 	}
 
-	private static void LogTimeElapsed( string LogPath, DateTime startTimeUtc )
+	private static void LogElapsedTime( string LogPath, DateTime startTimeUtc, string serverIdentifier = "" )
 	{
 		var timeTaken = DateTime.UtcNow - startTimeUtc;
 		string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
-		WriteLog( LogPath, $"Backup Completed in {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}
+
+		if ( serverIdentifier == "" ) // Only SQL Server backups provide a server identifier
+			WriteLog( LogPath, $"Directory Backups Completed in {timeTakenString}.\r\n" ); // .{timeTaken.Milliseconds.ToString( "D3" )}
+		else
+			WriteLog( LogPath, $"SQL Server Backup of user databases on the {serverIdentifier} instance completed in {timeTakenString}.\r\n" ); // .{timeTaken.Milliseconds.ToString( "D3" )}
 	}
 
 	internal static List<DirectoryToBackup> ReadBackupList(/* string applicationDirectory, string fileName */)
@@ -725,7 +813,7 @@ internal static class Functions
 	{
 		// TODO: Permissions have to be inheritable by subfolders and files
 
-		// icacls \"D:\\SQLDumps\\RoboCopyBackup\" /GRANT \"NT SERVICE\\MSSQLSERVER\":(OI)(CI)(F)
+		// icacls \"D:\\SQLDumps\\FasterBackup\" /GRANT \"NT SERVICE\\MSSQLSERVER\":(OI)(CI)(F)
 		string arguments = $"\"{directoryName}\" /GRANT:R \"{domain}\\{userName}\":(OI)(CI)(F) /T";
 		error = string.Empty;
 
@@ -803,7 +891,7 @@ internal static class Functions
 
 	internal static bool TakeOwnership( string directoryName, out string error )
 	{
-		// takeown /F D:\SQLDumps\RoboCopyBackup /R /D Y
+		// takeown /F D:\SQLDumps\FasterBackup /R /D Y
 		string arguments = $"/F \"{directoryName}\" /R /D Y";
 		error = string.Empty;
 

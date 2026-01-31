@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "RoboCopyBackup": {
+    "FasterBackup": { // These settings are obsolete and will not be used when debugging the project in Visual Studio.
       "commandName": "Project",
       "commandLineArgs": "\"D:\\Projects\"\r\n\"E:\\Projects (Backup)\" \r\n\"C:\\Program Files\\SyncToy 2.1\\Projects.log\""
     }

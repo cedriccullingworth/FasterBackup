@@ -6,13 +6,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-using RoboCopyBackup.Models;
+using FasterBackup.Models;
 
-using static RoboCopyBackup.Functions;
+using static FasterBackup.Functions;
 
 #region Read Settings
-ApplicationDirectory = GetSetting( "ApplicationDirectory" ); // "D:\\Projects\\RoboCopyBackup\\Production";
-LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\RoboCopyBackup\\Production\\Logs";
+ApplicationDirectory = GetSetting( "ApplicationDirectory" ); // "D:\\Projects\\FasterBackup\\Production";
+LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\FasterBackup\\Production\\Logs";
 LogFileDaysToKeep = Convert.ToInt32( GetSetting( "LogFileDaysToKeep" ) );
 
 if ( !Directory.Exists( LogFileDirectory ) )
@@ -37,23 +37,24 @@ ArchiveExistingLogFiles( );
  * The backup files are named <DatabaseName>.bak
 */
 
-////LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
+LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
 
-////DateTime startTimeUtc = DateTime.UtcNow;
-////WriteLog( LogPath, $"Finding SQL Server instances" );
-////List<SqlServerInstance> servers = ListSqlServerInstances( );
-////servers.AddRange( ListLocalDBInstances( out string error ) );
-////WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
+DateTime startTimeUtc = DateTime.UtcNow;
+WriteLog( LogPath, $"Finding SQL Server instances" );
+List<SqlServerInstance> servers = ListSqlServerInstances( );
+servers.AddRange( ListLocalDBInstances( out string error ) );
+WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
 
-////BackupAllDatabases( ref servers );
+BackupAllDatabases( ref servers );
 
-////WriteLog( LogPath, $"Finished all database backups" );
+WriteLog( LogPath, $"Finished all database backups" );
+return;
 
 #endregion Back Up All User Databases on All SQL Server Instances
 
 #region Back up all directories in DbSet DirectoriesToBackup
 
-List<DirectoryToBackup> backupList = ReadBackupList( /*applicationDirectory, "RoboCopyBackupList.csv"*/ );
+List<DirectoryToBackup> backupList = ReadBackupList( /*applicationDirectory, "FasterBackup.csv"*/ );
 DoDirectoryBackups( ref backupList, LogPath );
 
 #endregion Back up all directories in DbSet DirectoriesToBackup

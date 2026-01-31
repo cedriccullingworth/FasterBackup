@@ -2,7 +2,7 @@
 
 #nullable disable
 
-namespace RoboCopyBackup.Migrations
+namespace FasterBackup.Migrations
 {
     /// <inheritdoc />
     public partial class InitialCreate : Migration
