@@ -2,6 +2,8 @@
 
 // Replaced backing up SQLData and SQLLogs with database dumps of all attached databases to all running SQL Server instances
 // Remove \\SBSNB1\DatabasesSBSNB2\SQLData and \\SBSNB1\DatabasesSBSNB2\SQLLogs once done as SBSNB1 is low on disk space
+
+// This program MUST be run as Administrator: Find out why this doesn't currently seem to do so
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -48,7 +50,6 @@ WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
 BackupAllDatabases( ref servers );
 
 WriteLog( LogPath, $"Finished all database backups" );
-return;
 
 #endregion Back Up All User Databases on All SQL Server Instances
 

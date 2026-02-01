@@ -1,0 +1,5 @@
+﻿1,ApplicationDirectory,D:\Projects\FasterBackup\Production
+2,LogFileDirectory,D:\Projects\FasterBackup\Production\Logs
+3,DbBackupDirectory,D:\SQLDumps\FasterBackup
+4,DbBackupLifeDays,2
+5,LogFileDaysToKeep,3

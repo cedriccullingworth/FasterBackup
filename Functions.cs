@@ -7,6 +7,7 @@ using System.Linq;
 using System.Management;
 using System.ServiceProcess;
 
+using FasterBackup.Data;
 using FasterBackup.Models;
 
 using Microsoft.Data.Sql;
@@ -387,13 +388,16 @@ internal static class Functions
                 "/COMPRESS",    // Request network compression during file transfer, if applicable
                 "/COPY:DAT",    // D=Data, A=Attributes, T=Timestamps
                 $"/LOG+:\"{LogPath}\"",  // Output status to LOG file // Any existing log file is renamed above
-                "/MT:4",     // Do multi-threaded copies with 8 threads // There was no significant benefit from using this
+                "/MT:4",		// Do multi-threaded copies with 4 threads // There were no significant benefit from increasing this
                 "/NDL",         // Don't log details of individual directories
                 // "/NFL",      // Don't log details of individual files
                 "/NP",          // Don't display percentage copied
                 "/R:1",         // Retry once only
                 $"/XD {LogFileDirectory} bin obj packages", // Exclude bin and obj directories
                 $"/XF synctoy* *.vsidx *.log", // Don't copy any log files etc.
+				// These didn't help to resolve "ERROR : You do not have the Backup and Restore Files user rights."
+				//"/XJD",			// eXclude Junction Points for Directories
+				//"/XJF",			// eXclude Junction Points for Files
                 "/XO",          // EXclude Older
                 "/XX",          // Trying to prevent the “extra file” message from being logged
             ];
@@ -401,12 +405,12 @@ internal static class Functions
 			using Process process = new Process( );
 			process.StartInfo.FileName = "robocopy.exe";
 			process.StartInfo.Arguments = string.Join( " ", roboCopyArguments ); // $"/E /B /R:1 /XO {source} {destination} /LOG+:{Logger.LogPath} /NFL";
-			process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 			process.StartInfo.CreateNoWindow = true;
-			process.StartInfo.UseShellExecute = false;
 			process.StartInfo.RedirectStandardError = false;
 			process.StartInfo.RedirectStandardInput = false;
 			process.StartInfo.RedirectStandardOutput = false;
+			process.StartInfo.UseShellExecute = false;
+			process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 			process.Start( );
 			process.WaitForExit( );
 
