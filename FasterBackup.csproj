@@ -15,13 +15,20 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Migrations\**" />
     <Compile Remove="Production\**" />
+    <EmbeddedResource Remove="Migrations\**" />
     <EmbeddedResource Remove="Production\**" />
+    <None Remove="Migrations\**" />
     <None Remove="Production\**" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Remove="LinqExt.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="FasterBackupOld.sqlite" />
   </ItemGroup>
 
   <ItemGroup>

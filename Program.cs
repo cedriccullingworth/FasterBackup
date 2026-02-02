@@ -31,14 +31,14 @@ DeleteOldLogFiles( oldestLogFileDateToKeep );
 
 #endregion Delete older log files
 
-ArchiveExistingLogFiles( );
+//ArchiveExistingLogFiles( );
 
 #region Back Up All User Databases on All SQL Server Instances
 /* 
  * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
  * The backup files are named <DatabaseName>.bak
 */
-
+/*
 LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
 
 DateTime startTimeUtc = DateTime.UtcNow;
@@ -50,13 +50,13 @@ WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
 BackupAllDatabases( ref servers );
 
 WriteLog( LogPath, $"Finished all database backups" );
-
+*/
 #endregion Back Up All User Databases on All SQL Server Instances
 
 #region Back up all directories in DbSet DirectoriesToBackup
 
 List<DirectoryToBackup> backupList = ReadBackupList( /*applicationDirectory, "FasterBackup.csv"*/ );
-DoDirectoryBackups( ref backupList, LogPath );
+BackupDirectories( ref backupList, LogPath );
 
 #endregion Back up all directories in DbSet DirectoriesToBackup
 
