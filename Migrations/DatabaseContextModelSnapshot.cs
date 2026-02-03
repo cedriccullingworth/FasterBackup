@@ -14,7 +14,7 @@ namespace FasterBackup.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.11");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.2");
 
             modelBuilder.Entity("FasterBackup.Models.DirectoryToBackup", b =>
                 {
@@ -29,6 +29,10 @@ namespace FasterBackup.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("DestinationPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastTimeRun")
                         .IsRequired()
                         .HasColumnType("TEXT");
 

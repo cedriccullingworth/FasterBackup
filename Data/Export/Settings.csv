@@ -1,4 +1,4 @@
-﻿1,ApplicationDirectory,D:\Projects\FasterBackup\Production
+Id,Name,Value
 2,LogFileDirectory,D:\Projects\FasterBackup\Production\Logs
 3,DbBackupDirectory,D:\SQLDumps\FasterBackup
 4,DbBackupLifeDays,2

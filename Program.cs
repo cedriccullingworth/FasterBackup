@@ -12,14 +12,18 @@ using FasterBackup.Models;
 
 using static FasterBackup.Functions;
 
+// TODO: Relative path for Sqlite db file?
+
 #region Read Settings
+
 ApplicationDirectory = GetSetting( "ApplicationDirectory" ); // "D:\\Projects\\FasterBackup\\Production";
+DatabaseBackupDirectory = GetSetting( "DbBackupDirectory" );
 LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\FasterBackup\\Production\\Logs";
 LogFileDaysToKeep = Convert.ToInt32( GetSetting( "LogFileDaysToKeep" ) );
 
 if ( !Directory.Exists( LogFileDirectory ) )
 {
-	Directory.CreateDirectory( LogFileDirectory );
+    Directory.CreateDirectory( LogFileDirectory );
 }
 
 #endregion Read Settings
@@ -34,11 +38,11 @@ DeleteOldLogFiles( oldestLogFileDateToKeep );
 //ArchiveExistingLogFiles( );
 
 #region Back Up All User Databases on All SQL Server Instances
-/* 
+
+/*
  * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
  * The backup files are named <DatabaseName>.bak
 */
-/*
 LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
 
 DateTime startTimeUtc = DateTime.UtcNow;
@@ -47,19 +51,15 @@ List<SqlServerInstance> servers = ListSqlServerInstances( );
 servers.AddRange( ListLocalDBInstances( out string error ) );
 WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
 
-BackupAllDatabases( ref servers );
+BackupSqlServerInstances( ref servers );
 
 WriteLog( LogPath, $"Finished all database backups" );
-*/
+
 #endregion Back Up All User Databases on All SQL Server Instances
 
-#region Back up all directories in DbSet DirectoriesToBackup
+#region Back up all directories marked as Active in DbSet DirectoriesToBackup
 
-List<DirectoryToBackup> backupList = ReadBackupList( /*applicationDirectory, "FasterBackup.csv"*/ );
+List<DirectoryToBackup> backupList = ReadDirectoriesToBackup( /*applicationDirectory, "FasterBackup.csv"*/ );
 BackupDirectories( ref backupList, LogPath );
 
-#endregion Back up all directories in DbSet DirectoriesToBackup
-
-//var timeTaken = DateTime.UtcNow - startTimeUtc;
-//string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
-//WriteLog( LogPath, $"Backups Completed in {timeTakenString}." ); // .{timeTaken.Milliseconds.ToString( "D3" )}
+#endregion Back up all directories marked as Active in DbSet DirectoriesToBackup

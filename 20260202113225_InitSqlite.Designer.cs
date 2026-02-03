@@ -10,14 +10,14 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace FasterBackup.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20260201130141_RemoveStopSQLServer")]
-    partial class RemoveStopSQLServer
+    [Migration("20260202113225_InitSqlite")]
+    partial class InitSqlite
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.11");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.2");
 
             modelBuilder.Entity("FasterBackup.Models.DirectoryToBackup", b =>
                 {
@@ -32,6 +32,10 @@ namespace FasterBackup.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("DestinationPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastTimeRun")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
