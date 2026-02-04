@@ -37,7 +37,9 @@ DeleteOldLogFiles( oldestLogFileDateToKeep );
 
 //ArchiveExistingLogFiles( );
 
-#region Back Up All User Databases on All SQL Server Instances
+/* The master, msdb, model and tempdb databases are not backed up by this app */
+
+#region Back Up All User Databases on All Running SQL Server Instances
 
 /*
  * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
@@ -55,11 +57,11 @@ BackupSqlServerInstances( ref servers );
 
 WriteLog( LogPath, $"Finished all database backups" );
 
-#endregion Back Up All User Databases on All SQL Server Instances
+#endregion Back Up All User Databases on All Running SQL Server Instances
 
 #region Back up all directories marked as Active in DbSet DirectoriesToBackup
 
-List<DirectoryToBackup> backupList = ReadDirectoriesToBackup( /*applicationDirectory, "FasterBackup.csv"*/ );
+List<DirectoryToBackup> backupList = ReadDirectoriesToBackup( );
 BackupDirectories( ref backupList, LogPath );
 
 #endregion Back up all directories marked as Active in DbSet DirectoriesToBackup

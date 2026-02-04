@@ -407,6 +407,7 @@ internal static class Functions
                 // "/NFL",      // Don't log details of individual files
                 "/NP",          // Don't display percentage copied
                 "/R:1",         // Retry once only
+                //"/W:30        // Wait time between retries, using default setting
                 $"/XD {LogFileDirectory} bin obj packages", // Exclude bin, obj and packages directories
                 $"/XF synctoy* *.vsidx *.log", // Don't copy any log files etc.
 				// These didn't help to resolve "ERROR : You do not have the Backup and Restore Files user rights."
@@ -846,7 +847,7 @@ internal static class Functions
         LogPath = $"{LogFileDirectory}\\{instanceFileName}";
     }
 
-    internal static List<DirectoryToBackup> ReadDirectoriesToBackup(/* string applicationDirectory, string fileName */)
+    internal static List<DirectoryToBackup> ReadDirectoriesToBackup( )
     {
         using DatabaseContext dbContext = new DatabaseContext( );
         return dbContext.DirectoriesToBackup
