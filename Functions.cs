@@ -30,6 +30,12 @@ internal static class Functions
 	 * 9 = Every day
 	 */
 
+    #region Constants
+
+    internal const string SQLITE_DATETIME = "yyyy-MM-dd HH:mm:ss.fff";
+
+    #endregion Constants
+
     #region Properties
 
     internal static string ApplicationDirectory { get; set; } = AppDomain.CurrentDomain.BaseDirectory;
@@ -44,12 +50,22 @@ internal static class Functions
 
     internal static string LogPath { get; set; } = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups;
 
+    #endregion Properties
+
+    #region Private variables
+
     private static readonly string[] _doNotBackupList = [ "master", "tempdb", "msdb", "model" ];
 
-    #endregion Properties
+    #endregion Private variables
 
     #region Methods
 
+    /// <summary>
+    /// Renames the existing log file by appending the current UTC date and time in "yyyyMMddTHHmmss" format before the .log extension, e.g. "Documents_20240101T235959.log".
+    /// This allows keeping a history of log files without overwriting them.
+    /// The date and time are in UTC to avoid issues with daylight saving time changes and to have a consistent reference regardless of the local time zone of the machine running the backup.
+    /// </summary>
+    /// <param name="fileName">The name of the file to rename (archive)</param>
     internal static void ArchiveExistingLogFile( string fileName )
     {
         if ( File.Exists( fileName ) )
@@ -59,6 +75,9 @@ internal static class Functions
         }
     }
 
+    /// <summary>
+    /// NOT IN USE
+    /// </summary>
     internal static void ArchiveExistingLogFiles( )
     {
         DirectoryInfo logDirectory = new DirectoryInfo( LogFileDirectory );
@@ -75,6 +94,12 @@ internal static class Functions
         }
     }
 
+    /// <summary>
+    /// Backup all user databases on the specified SQL Server instance
+    /// </summary>
+    /// <param name="instance">Details of the SQL Server instance</param>
+    /// <param name="serverIdentifier">The instance name as required for the Server= part of the connection string</param>
+    /// <returns>True if completed successfully, otherwise false</returns>
     internal static bool BackupAllDatabases( SqlServerInstance instance, string serverIdentifier )
     {
         bool succeeded = false;
@@ -85,7 +110,7 @@ internal static class Functions
         List<string> databases = ListUserDatabaseNames( connectionString );
         if ( databases.Count < 1 )
         {
-            WriteLog( LogPath, $"No user databases were found on instance \"{serverIdentifier}\". Nothing to back up.\r\n" );
+            WriteLog( $"No user databases were found on instance \"{serverIdentifier}\". Nothing to back up.\r\n" );
             return true;
         }
 
@@ -96,23 +121,32 @@ internal static class Functions
             foreach ( string database in databases )
             {
                 string message = string.Empty;
-                WriteLog( LogPath, $"{serverIdentifier} {database}: SQL Server Backup started" );
+                WriteLog( $"{serverIdentifier} {database}: SQL Server Backup started" );
 
                 // Actual backup logic is in BackupDatabase
                 BackupDatabase( connection, serverIdentifier, database, lifeTimeDays, ref message );
                 if ( !string.IsNullOrEmpty( message ) )
-                    WriteLog( LogPath, message );
+                    WriteLog( message );
             }
 
             succeeded = true;
             connection.Close( );
             LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
-            LogElapsedTime( LogPath, startTimeUtc, serverIdentifier );
+            LogElapsedTime( startTimeUtc, serverIdentifier );
         }
 
         return succeeded;
     }
 
+    /// <summary>
+    /// Back up database "databaseName" on the SQL Server instance identified by "serverIdentifier"
+    /// </summary>
+    /// <param name="connection">A (closed) SqlConnection (can be open, will be closed after the backup)</param>
+    /// <param name="serverIdentifier">The instance name as required for the Server= part of the connection string</param>
+    /// <param name="databaseName">The name of the database to back up</param>
+    /// <param name="lifeTimeDays">Days until the backup will expire</param>
+    /// <param name="error">Returns any error messages</param>
+    /// <returns>True if completed successfully, otherwise false</returns>
     internal static bool BackupDatabase( SqlConnection connection, string serverIdentifier, string databaseName, int lifeTimeDays, ref string error )
     {
         try
@@ -151,22 +185,22 @@ internal static class Functions
                 int result = command.ExecuteNonQuery( );
                 if ( result < 0 )
                 {
-                    WriteLog( LogPath, $"{databaseName}: SQL Server Backup succeeded" );
+                    WriteLog( $"{databaseName}: SQL Server Backup succeeded" );
                     // Backup succeeded, now verify
                     command.CommandText = verifyCommand;
                     result = command.ExecuteNonQuery( );
                     if ( result < 0 )
                     {
-                        WriteLog( LogPath, $"{databaseName}: SQL Server Backup Verification succeeded\r\n" );
+                        WriteLog( $"{databaseName}: SQL Server Backup Verification succeeded\r\n" );
                         connection.Close( );
                         // Verify succeeded
                         return true;
                     }
                     else
-                        WriteLog( LogPath, $"{databaseName}: SQL Server Backup Verification FAILED\r\n" );
+                        WriteLog( $"{databaseName}: SQL Server Backup Verification FAILED\r\n" );
                 }
                 else
-                    WriteLog( LogPath, $"{databaseName}: SQL Server Backup FAILED\r\n" );
+                    WriteLog( $"{databaseName}: SQL Server Backup FAILED\r\n" );
             }
 
             connection.Close( );
@@ -174,13 +208,17 @@ internal static class Functions
         catch ( Exception ex )
         {
             string errorDetails = ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
-            WriteLog( LogPath, $"{databaseName}: SQL Server Backup FAILED with error: {errorDetails}\r\n" );
+            WriteLog( $"{databaseName}: SQL Server Backup FAILED with error: {errorDetails}\r\n" );
         }
 
         return false;
     }
 
-    internal static void BackupDirectories( ref List<DirectoryToBackup> backupList, string LogPath )
+    /// <summary>
+    /// Uses RoboCopy to backup all directories in the backupList
+    /// </summary>
+    /// <param name="backupList">The list of DirectoriesToBackup to be backed up</param>
+    internal static void BackupDirectories( ref List<DirectoryToBackup> backupList )
     {
         foreach ( DirectoryToBackup directoryToBackup in backupList )
         {
@@ -195,7 +233,7 @@ internal static class Functions
             // If either source or destination directory doesn't exist, log and skip
             if ( !bothAvailable )
             {
-                WriteLog( LogPath, $"BackupDirectories: Source or Destination directory not found from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
+                WriteLog( $"BackupDirectories: Source or Destination directory not found from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
                 continue;
             }
 
@@ -214,47 +252,52 @@ internal static class Functions
 
             // Log the fact that we're backing up this directory because it doesn't have a current backup, not because of the day of week
             if ( ( DateTime.Today - lastRun ).TotalDays > 7 )
-                WriteLog( LogPath, $"{directoryToBackup.SourcePath} will be backed up because no current backup log was found" );
+                WriteLog( $"{directoryToBackup.SourcePath} will be backed up because no current backup log was found" );
             else if ( daysToSkip.Contains( (int)DateTime.Today.DayOfWeek ) && ( DateTime.Today - lastRun ).TotalDays < 7 )
             {
-                WriteLog( LogPath, $"Skipping backup from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\" as it is only scheduled to run on {(DayOfWeek)directoryToBackup.DayOfWeek}s" + ( ( lastRun.Year >= DateTime.Now.Year - 1 ) ? $" and was last run on {lastRun.DayOfWeek} {lastRun:m}." : "" ) );
+                WriteLog( $"Skipping backup from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\" as it is only scheduled to run on {(DayOfWeek)directoryToBackup.DayOfWeek}s" + ( ( lastRun.Year >= DateTime.Now.Year - 1 ) ? $" and was last run on {lastRun.DayOfWeek} {lastRun:m}." : "" ) );
                 continue;
             }
 
             //EnsureDirectoryExists( directory.DestinationPath );
             if ( !BackupDirectory( directoryToBackup ) )
-                WriteLog( LogPath, $"BackupDirectories: Directory backup failed from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
+                WriteLog( $"BackupDirectories: Directory backup failed from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
         }
     }
 
+    /// <summary>
+    /// Uses RoboCopy to back up "directoryToBackup"
+    /// </summary>
+    /// <param name="directoryToBackup">The DirectoryToBackup to back up</param>
+    /// <returns>True if completed successfully, otherwise false</returns>
     private static bool BackupDirectory( DirectoryToBackup directoryToBackup )
     {
         string LogPath = GetLogFilePath( directoryToBackup );
         DateTime startTimeUtc = DateTime.UtcNow;
         UpdateRunStartTime( directoryToBackup );
-        WriteLog( LogPath, $"Backing up \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
+        WriteLog( $"Backing up \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
 
         try
         {
-            DoRoboCopy( LogPath, directoryToBackup.SourcePath, directoryToBackup.DestinationPath, true );
+            DoRoboCopy( directoryToBackup.SourcePath, directoryToBackup.DestinationPath, true );
 
             List<DirectoryToBackup> directories = GetSubdirectories( directoryToBackup.SourcePath, directoryToBackup.DestinationPath );
 
             foreach ( var mainDirectory in directories )
             {
-                DoRoboCopy( LogPath, mainDirectory.SourcePath, mainDirectory.DestinationPath );
+                DoRoboCopy( mainDirectory.SourcePath, mainDirectory.DestinationPath );
             }
 
-            WriteLog( LogPath, $"Backup of from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\" completed successfully" );
-            LogElapsedTime( LogPath, startTimeUtc );
+            WriteLog( $"Backup of from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\" completed successfully" );
+            LogElapsedTime( startTimeUtc );
 
             UpdateRunCompletionTime( directoryToBackup );
         }
         catch ( Exception ex )
         {
             string errorDetails = "DoDirectoryBackups: " + ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
-            WriteLog( LogPath, errorDetails );
-            WriteLog( LogPath, $"Backup FAILED from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
+            WriteLog( errorDetails );
+            WriteLog( $"Backup FAILED from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
             File.Move( LogPath, LogPath.Replace( ".log", " - FAILED.log" ), true );
             return false;
         }
@@ -262,6 +305,10 @@ internal static class Functions
         return true;
     }
 
+    /// <summary>
+    /// Performs database backup of all databases in each SQL Server instance in the sqlServers list
+    /// </summary>
+    /// <param name="sqlServers">List of SQL Server instances to back up</param>
     internal static void BackupSqlServerInstances( ref List<SqlServerInstance> sqlServers )
     {
         /* sqlServers Example:
@@ -270,9 +317,10 @@ internal static class Functions
          * "","",(LocalDB),MSSQLLocalDB,False                               // LocalDB with default name
          * "","",(LocalDB),ProjectModels,False                              // LocalDB with other name
 		 */
-        string messages = EnsureDirectoryExists( ref sqlServers, !string.IsNullOrEmpty( DatabaseBackupDirectory ) ? DatabaseBackupDirectory : "D:\\SQLDumps" );
+        string messages = "";
+        EnsureDirectoryExists( ref sqlServers, !string.IsNullOrEmpty( DatabaseBackupDirectory ) ? DatabaseBackupDirectory : "D:\\SQLDumps", out messages );
         if ( !string.IsNullOrEmpty( messages ) )
-            WriteLog( LogPath, messages );
+            WriteLog( messages );
 
         foreach ( SqlServerInstance sqlServer in sqlServers )
         {
@@ -292,21 +340,26 @@ internal static class Functions
             if ( CanConnect( serverIdentifier ) )
             {
                 if ( string.IsNullOrEmpty( sqlServer.InstanceName ) )
-                    WriteLog( LogPath, $"SQL Server Backup of user databases on the {sqlServer.ServerName} default instance is starting" );
+                    WriteLog( $"SQL Server Backup of user databases on the {sqlServer.ServerName} default instance is starting" );
                 else
-                    WriteLog( LogPath, $"SQL Server Backup of user databases on the {sqlServer.ServerName}\\{sqlServer.InstanceName} instance is starting" );
+                    WriteLog( $"SQL Server Backup of user databases on the {sqlServer.ServerName}\\{sqlServer.InstanceName} instance is starting" );
 
                 if ( !BackupAllDatabases( sqlServer, serverIdentifier ) )
                 {
-                    WriteLog( LogPath, $"BackupAllDatabases: A SQL Server backup failed for SQL Server instance: {sqlServer.ServerName}\\{sqlServer.InstanceName}" );
+                    WriteLog( $"BackupAllDatabases: A SQL Server backup failed for SQL Server instance: {sqlServer.ServerName}\\{sqlServer.InstanceName}" );
                     File.Move( LogPath, LogPath.Replace( ".log", " - FAILED.log" ), true );
                 }
             }
             else
-                WriteLog( LogPath, $"Cannot connect to SQL Server instance: {serverIdentifier}. Skipping database backup." );
+                WriteLog( $"Cannot connect to SQL Server instance: {serverIdentifier}. Skipping database backup." );
         }
     }
 
+    /// <summary>
+    /// Confirm that connection to the serverIdentifier can be made
+    /// </summary>
+    /// <param name="serverIdentifier">The instance name as required for the Server= part of the connection string</param>
+    /// <returns>True if successful, otherwise false</returns>
     internal static bool CanConnect( string serverIdentifier )
     {
         try
@@ -323,11 +376,21 @@ internal static class Functions
         }
     }
 
+    /// <summary>
+    /// Confirm that both the Source and Detination directories are available
+    /// </summary>
+    /// <param name="directoryPair">The DirectoryToBackup pair to validate</param>
+    /// <returns>True if both are available, otherwise false</returns>
     internal static bool ConfirmAvailabilityOfSourceAndDestination( DirectoryToBackup directoryPair )
     {
         return Directory.Exists( directoryPair.SourcePath ) && Directory.Exists( directoryPair.DestinationPath );
     }
 
+    /// <summary>
+    /// Determine whether SqlLocalDb.exe is available on this machine
+    /// </summary>
+    /// <param name="sqlLocalDBFullName">Returns the full path of SqlLocalDb.exe if it exists</param>
+    /// <returns>True if found, otherwise false</returns>
     internal static bool ConfirmSqlLocalDbAvailability( out string sqlLocalDBFullName )
     {
         // First look in %ProgramFiles%\Microsoft SQL Server
@@ -346,6 +409,10 @@ internal static class Functions
     }
 
     // oldestDateToKeep is calculated using the setting "LogFileDaysToKeep" in table Settings
+    /// <summary>
+    /// Delete log files older than "oldestDateToKeep"
+    /// </summary>
+    /// <param name="oldestDateToKeep">The oldest date to keep log files for</param>
     internal static void DeleteOldLogFiles( DateTime oldestDateToKeep )
     {
         FileInfo[] logFilesToDelete = new DirectoryInfo( LogFileDirectory )
@@ -357,13 +424,21 @@ internal static class Functions
     }
 
     // TODO: Change to async? e.g. https://writeasync.net/?p=1141
-    internal static bool DoRoboCopy( string LogPath, string source, string destination, bool sourceContentsOnly = false )
+    /// <summary>
+    /// Execute robocopy.exe to copy files from source to destination
+    /// Main folders listed in DirectoriesToBackup are copied with contents only without subdirectories, their subdirectories are copied separately including their own subdirectories
+    /// </summary>
+    /// <param name="source">The source directory to back up</param>
+    /// <param name="destination">The destination directory for the backup</param>
+    /// <param name="sourceContentsOnly">Only copy contents, not subdirectories</param>
+    /// <returns>True if completed successfully, otherwise false</returns>
+    internal static bool DoRoboCopy( string source, string destination, bool sourceContentsOnly = false )
     {
         EnsureDirectoryExists( destination );
 
         try
         {
-            List<string> roboCopyArguments = DoRoboCopyArguments( LogPath, source, destination, sourceContentsOnly );
+            List<string> roboCopyArguments = GetRoboCopyArguments( source, destination, sourceContentsOnly );
 
             using Process process = new Process( );
             process.StartInfo.FileName = "robocopy.exe";
@@ -384,45 +459,22 @@ internal static class Functions
             //string errorDetails = StringUtilities.ExceptionMessage( "", ex );
             //Logger.Log( $"DoRoboCopy Failed: {source}", errorDetails );
             string errorDetails = "DoRoboCopy: " + ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
-            WriteLog( LogPath, errorDetails );
-            WriteLog( LogPath, $"Backup FAILED from \"{source}\" to \"{destination}\"" );
+            WriteLog( errorDetails );
+            WriteLog( $"Backup FAILED from \"{source}\" to \"{destination}\"" );
         }
 
         return false;
     }
 
-    private static List<string> DoRoboCopyArguments( string LogPath, string source, string destination, bool sourceContentsOnly )
+    /// <summary>
+    /// Creates the directory if it doesn't exist, and sets permissions for all SQL Server service accounts plus the current user
+    /// </summary>
+    /// <param name="allInstances">List of all SQL Server instances</param>
+    /// <param name="directory">The target directory - create it with all permissions needed for SQL Server backup if it doesn't exist</param>
+    /// <param name="messages">Return any error messages</param>
+    internal static void EnsureDirectoryExists( ref List<SqlServerInstance> allInstances, string directory, out string messages )
     {
-        List<string> roboCopyArguments =
-            [
-                $"\"{source}\"",
-                $"\"{destination}\"",
-                sourceContentsOnly ? "" : "/E",   // copy subdirectories, including Empty ones
-                "/B",           // copy files in Backup mode
-                "/COMPRESS",    // Request network compression during file transfer, if applicable
-                "/COPY:DAT",    // D=Data, A=Attributes, T=Timestamps
-                $"/LOG+:\"{LogPath}\"",  // Output status to LOG file // Any existing log file is renamed above
-                "/MT:4",		// Do multi-threaded copies with 4 threads // There were no significant benefit from increasing this
-                "/NDL",         // Don't log details of individual directories
-                // "/NFL",      // Don't log details of individual files
-                "/NP",          // Don't display percentage copied
-                "/R:1",         // Retry once only
-                //"/W:30        // Wait time between retries, using default setting
-                $"/XD {LogFileDirectory} bin obj packages", // Exclude bin, obj and packages directories
-                $"/XF synctoy* *.vsidx *.log", // Don't copy any log files etc.
-				// These didn't help to resolve "ERROR : You do not have the Backup and Restore Files user rights."
-				//"/XJD",			// eXclude Junction Points for Directories
-				//"/XJF",			// eXclude Junction Points for Files
-                "/XO",          // EXclude Older
-                "/XX",          // Trying to prevent the “extra file” message from being logged
-            ];
-
-        return roboCopyArguments;
-    }
-
-    // Creates the directory if it doesn't exist, and sets permissions for all SQL Server service accounts plus the current user
-    internal static string EnsureDirectoryExists( ref List<SqlServerInstance> allInstances, string directory )
-    {
+        messages = string.Empty;
         List<string> statusMessages = [];
         if ( !Directory.Exists( directory ) )
         {
@@ -457,10 +509,14 @@ internal static class Functions
             //}
         }
 
-        return string.Join( "\r\n", statusMessages );
+        messages = string.Join( "\r\n", statusMessages );
     }
 
-    // Creates the directory if it doesn't exist, and sets ownership and permissions for the current user
+    /// <summary>
+    /// Creates the directory if it doesn't exist, and sets ownership and permissions for the current user
+    /// </summary>
+    /// <param name="directory">The target directory - create it with permissions for the current user if it doesn't alreday exist</param>
+    /// <returns>True if available, otherwise false</returns>
     internal static bool EnsureDirectoryExists( string directory )
     {
         List<string> statusMessages = [];
@@ -481,13 +537,13 @@ internal static class Functions
 
             if ( account is null )
             {
-                WriteLog( LogPath, $"EnsureDirectoryExists: Could not identify account to set permissions on {directory}: {error}" );
+                WriteLog( $"EnsureDirectoryExists: Could not identify account to set permissions on {directory}: {error}" );
                 return false;
             }
             else
             {
                 if ( !SetDirectoryPermissions( directory, account.Domain, account.UserName, out string setPermissionError1 ) )
-                    WriteLog( LogPath, $"Failed to set permission on {directory}: {setPermissionError1}" );
+                    WriteLog( $"Failed to set permission on {directory}: {setPermissionError1}" );
                 return false;
             }
         }
@@ -495,7 +551,12 @@ internal static class Functions
         return true;
     }
 
-    // Find SqlLocalDb.exe
+    /// <summary>
+    /// Find SqlLocalDb.exe - First search in Program Files, then in Program Files (x86)
+    /// </summary>
+    /// <param name="sqlLocalDBFullName">Returns the full path to SqlLocalDb.exe</param>
+    /// <param name="sqlServerMain">The standard home folder of MS SQL Server, e.g. C:\Program Files\Microsoft SQL Server</param>
+    /// <returns>True if available, otherwise false</returns>
     private static bool FindSqlLocalDBExecutable( out string sqlLocalDBFullName, string sqlServerMain )
     {
         bool result = false;
@@ -521,20 +582,32 @@ internal static class Functions
     // If dateString is null, return the date as one month before today
     internal static DateTime GetDateTimeFromSqliteDateString( string? dateString )
     {
-        dateString = dateString is null || dateString == "NULL" ? DateTime.Today.AddMonths( -1 ).ToString( "yyyy-MM-dd HH:mm:ss.fff" ) : dateString;
-        return DateTime.ParseExact( dateString, "yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture );
+        dateString = dateString is null || dateString == "NULL" ? DateTime.Today.AddMonths( -1 ).ToString( SQLITE_DATETIME ) : dateString;
+        return DateTime.ParseExact( dateString, SQLITE_DATETIME, System.Globalization.CultureInfo.InvariantCulture );
     }
 
-    internal static string GetLogFilePath( DirectoryToBackup directory )
+    /// <summary>
+    /// Builds the log file path and name for the specified DirectoryToBackup
+    /// If a remote machine is either the souyrce or the destination, its name is included in the log file name prefixed by "From" or "To"
+    /// </summary>
+    /// <param name="directoryToBackup">The directoryToBackup of the log file</param>
+    /// <returns></returns>
+    internal static string GetLogFilePath( DirectoryToBackup directoryToBackup )
     {
         string remoteComputer = string.Empty;
-        if ( directory.SourcePath.StartsWith( @"\\" ) )
-            remoteComputer = "From" + directory.SourcePath[ 2..( directory.SourcePath[ 2.. ].IndexOf( @"\" ) + 2 ) ];
-        if ( directory.DestinationPath.StartsWith( @"\\" ) )
-            remoteComputer = "To" + directory.DestinationPath[ 2..( directory.DestinationPath[ 2.. ].IndexOf( @"\" ) + 2 ) ];
-        return GetLogFilePath( directory.SourcePath, remoteComputer );
+        if ( directoryToBackup.SourcePath.StartsWith( @"\\" ) )
+            remoteComputer = "From" + directoryToBackup.SourcePath[ 2..( directoryToBackup.SourcePath[ 2.. ].IndexOf( @"\" ) + 2 ) ];
+        if ( directoryToBackup.DestinationPath.StartsWith( @"\\" ) )
+            remoteComputer = "To" + directoryToBackup.DestinationPath[ 2..( directoryToBackup.DestinationPath[ 2.. ].IndexOf( @"\" ) + 2 ) ];
+        return GetLogFilePath( directoryToBackup.SourcePath, remoteComputer );
     }
 
+    /// <summary>
+    /// Appends the last part of sourcePath to the LogFileDirectory and adds remoteComputer and .log extension
+    /// </summary>
+    /// <param name="sourcePath">The source directory being backed up</param>
+    /// <param name="remoteComputer">The (optional) name of any remote computer participating in the backup</param>
+    /// <returns></returns>
     internal static string GetLogFilePath( string sourcePath, string remoteComputer = "" )
     {
         string LogPath = LogFileDirectory + sourcePath[ sourcePath.LastIndexOf( '\\' ).. ];
@@ -544,7 +617,48 @@ internal static class Functions
         return LogPath;
     }
 
-    // Retrieve the account name under which a service is running
+    /// <summary>
+    /// Populates the list of arguments for RoboCopy
+    /// </summary>
+    /// <param name="source">The directory being backed up</param>
+    /// <param name="destination">The directory to back up to</param>
+    /// <param name="sourceContentsOnly">Exclude subfolders</param>
+    /// <returns>The list of arguments for RoboCopy</returns>
+    private static List<string> GetRoboCopyArguments( string source, string destination, bool sourceContentsOnly )
+    {
+        List<string> roboCopyArguments =
+            [
+                $"\"{source}\"",
+                $"\"{destination}\"",
+                sourceContentsOnly ? "" : "/E",   // copy subdirectories, including Empty ones
+                "/B",           // copy files in Backup mode
+                "/COMPRESS",    // Request network compression during file transfer, if applicable
+                "/COPY:DAT",    // D=Data, A=Attributes, T=Timestamps
+                $"/LOG+:\"{LogPath}\"",  // Output status to LOG file // Any existing log file is renamed above
+                "/MT:4",		// Do multi-threaded copies with 4 threads // There were no significant benefit from increasing this
+                "/NDL",         // Don't log details of individual directories
+                // "/NFL",      // Don't log details of individual files
+                "/NP",          // Don't display percentage copied
+                "/R:1",         // Retry once only
+                //"/W:30        // Wait time between retries, using default setting
+                $"/XD {LogFileDirectory} bin obj packages", // Exclude bin, obj and packages directories
+                $"/XF synctoy* *.vsidx *.log", // Don't copy any log files etc.
+				// These didn't help to resolve "ERROR : You do not have the Backup and Restore Files user rights."
+				//"/XJD",			// eXclude Junction Points for Directories
+				//"/XJF",			// eXclude Junction Points for Files
+                "/XO",          // EXclude Older
+                "/XX",          // Trying to prevent the “extra file” message from being logged
+            ];
+
+        return roboCopyArguments;
+    }
+
+    /// <summary>
+    /// Retrieve the Windows account under which a service runs
+    /// </summary>
+    /// <param name="serviceName">The name of the service</param>
+    /// <param name="error">Returns any error messages</param>
+    /// <returns>A WindowsUser representing the service's account</returns>
     internal static WindowsUser GetServiceAccount( string serviceName, out string error )
     {
         ManagementObjectSearcher theSearcher = new ManagementObjectSearcher( "SELECT * FROM Win32_Service where Name='" + serviceName + "'" );
@@ -569,6 +683,11 @@ internal static class Functions
         return new WindowsUser( strings.Length > 1 ? strings[ 0 ] : Environment.MachineName, strings.Length > 1 ? strings[ 1 ] : strings[ 0 ] );
     }
 
+    /// <summary>
+    /// Get the value of the setting "name" from the Settings table
+    /// </summary>
+    /// <param name="name">The setting to find</param>
+    /// <returns>The setting value as a string</returns>
     internal static string GetSetting( string name )
     {
         using DatabaseContext dbContext = new DatabaseContext( );
@@ -579,6 +698,12 @@ internal static class Functions
             : "";
     }
 
+    /// <summary>
+    /// Returns a List of DirectoryToBackup representing top level subdirectories of sourceRoot
+    /// </summary>
+    /// <param name="sourceRoot">The main source directory</param>
+    /// <param name="destinationRoot">The main destination directory</param>
+    /// <returns>A List of DirectoryToBackup representing top level subdirectories of sourceRoot</returns>
     internal static List<DirectoryToBackup> GetSubdirectories( string sourceRoot, string destinationRoot )
     {
         List<DirectoryToBackup> directoryList = [];
@@ -594,8 +719,15 @@ internal static class Functions
         return directoryList;
     }
 
+    /// <summary>
+    /// Returns a list of database names for all user databases on the SQL Server instance connected to by "connection", excluding any in doNotBackupList (master, model, msdb and tempdb)
+    /// </summary>
+    /// <param name="connection">The Sql Server connection to query</param>
+    /// <param name="doNotBackupList">The list of system databases to ignore</param>
+    /// <returns>A list of database names for all user databases on the SQL Server instance</returns>
     private static List<string> GetUserDatabases( SqlConnection connection, string[] doNotBackupList )
     {
+        // GetSchema returns "database_name", "dbid" and "create_date", no indication of whether a databse is a System or User database
         DataTable databases = connection.GetSchema( "Databases" );
         /*List<string> databaseNames =*/
         return databases.AsEnumerable( )
@@ -613,12 +745,21 @@ internal static class Functions
         //return databaseNames;
     }
 
-    // The string MUST be formatted "YYYY-MM-DD HH:MM:SS.SSS"
+    /// <summary>
+    /// Returns DateTime.UtcNow as a Sqlite formatted date string
+    /// The string MUST be formatted "YYYY-MM-DD HH:MM:SS.SSS" ( .NET "yyyy-MM-dd HH:mm:ss.fff" )
+    /// </summary>
+    /// <returns>DateTime.UtcNow as a Sqlite formatted date string</returns>
     internal static string GetUtcNowAsSqliteDateString( )
     {
-        return DateTime.UtcNow.ToString( "yyyy-MM-dd HH:mm:ss.fff" );
+        return DateTime.UtcNow.ToString( SQLITE_DATETIME );
     }
 
+    /// <summary>
+    /// Identify the logged in user using the Windows whoami command
+    /// </summary>
+    /// <param name="error">Return any error messages</param>
+    /// <returns>The Windows whoami result (computerOrDomainname\username)</returns>
     internal static string IdentifyCurrentUser( out string error )
     {
         error = "";
@@ -644,12 +785,18 @@ internal static class Functions
         catch ( Exception ex )
         {
             string errorDetails = ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
-            WriteLog( LogPath, errorDetails );
+            WriteLog( errorDetails );
         }
 
         return user;
     }
 
+    /// <summary>
+    /// Retrieve the Windows account under which a process runs
+    /// </summary>
+    /// <param name="processId">The Process Id</param>
+    /// <param name="error">Return any error messages</param>
+    /// <returns>A WindowsUser representing the process's account</returns>
     internal static WindowsUser IdentifyProcessUser( int processId, out string error )
     {
         error = "";
@@ -704,11 +851,21 @@ internal static class Functions
         return user;
     }
 
+    /// <summary>
+    /// Determine whether value is numeric
+    /// </summary>
+    /// <param name="value">The value to analyse</param>
+    /// <returns>True if numeric, otherwise false</returns>
     internal static bool IsNumeric( string value )
     {
         return long.TryParse( value, out long number );
     }
 
+    /// <summary>
+    /// Determine whether the specified service is running
+    /// </summary>
+    /// <param name="serviceName">The name of the service</param>
+    /// <returns>True if the service is running, otherwise false</returns>
     internal static bool IsServiceRunning( string serviceName )
     {
         ServiceController service = new ServiceController( serviceName );
@@ -722,6 +879,11 @@ internal static class Functions
         }
     }
 
+    /// <summary>
+    /// Identify LocalDB instances on this machine
+    /// </summary>
+    /// <param name="error">Return any error messages</param>
+    /// <returns>A list of LocalDB instances on this machine</returns>
     internal static List<SqlServerInstance> ListLocalDBInstances( out string error )
     {
         List<SqlServerInstance> localDBs = [];
@@ -752,7 +914,10 @@ internal static class Functions
             catch ( Exception ex )
             {
                 string errorDetails = ex.Message + ( ex.InnerException == null ? "" : "; " + ex.InnerException.Message );
-                WriteLog( LogFileDirectory + "SqlLocalDB.log", errorDetails );
+                string logPath = LogPath;
+                LogPath = LogFileDirectory + "SqlLocalDB.log";
+                WriteLog( errorDetails );
+                LogPath = logPath;
             }
         }
 
@@ -767,10 +932,15 @@ internal static class Functions
         return localDBs;
     }
 
+    /// <summary>
+    /// Identify SQL Server instances on this machine
+    /// </summary>
+    /// <param name="error">Return any error messages</param>
+    /// <returns>A list of SQL Server instances on this machine</returns>
     internal static List<SqlServerInstance> ListSqlServerInstances( )
     {
         SqlDataSourceEnumerator instance = SqlDataSourceEnumerator.Instance;
-        DataTable table = instance.GetDataSources( );
+        DataTable table = instance.GetDataSources( ); // This returns a list with ServerName, InstanceName, IsClustered and Version
         string ServerName = Environment.MachineName;
         List<SqlDataSource> dataSources = [];
 
@@ -791,6 +961,7 @@ internal static class Functions
         //return results;
         // https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/sql-server-services?view=sql-server-ver16
         // https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.getservices?view=net-9.0
+        // Get a list of SQL Server Windows services
         IEnumerable<ServiceController> services = ServiceController.GetServices( )
                                             .Where( service => service.ServiceName.StartsWith( "MSSQL$" ) || service.ServiceName.Equals( "MSSQLSERVER", StringComparison.OrdinalIgnoreCase ) );
 
@@ -809,6 +980,11 @@ internal static class Functions
         return results;
     }
 
+    /// <summary>
+    /// Returns a list of database names for all user databases on the SQL Server instance on this computer, excluding any in doNotBackupList (master, model, msdb and tempdb)
+    /// </summary>
+    /// <param name="connectionString">The Sql Server connection string to use</param>
+    /// <returns>A list of database names for all user databases on the SQL Server instance addressed by the connection string</returns>
     internal static List<string> ListUserDatabaseNames( string connectionString )
     {
         List<string> userDatabases = [];
@@ -825,17 +1001,26 @@ internal static class Functions
         return userDatabases;
     }
 
-    private static void LogElapsedTime( string LogPath, DateTime startTimeUtc, string serverIdentifier = "" )
+    /// <summary>
+    /// Log the time elapsed since startTimeUtc
+    /// </summary>
+    /// <param name="startTimeUtc"></param>
+    /// <param name="serverIdentifier">The optional instance name as required for the Server= part of the connection string when this is called for a database backup</param>
+    private static void LogElapsedTime( DateTime startTimeUtc, string serverIdentifier = "" )
     {
         var timeTaken = DateTime.UtcNow - startTimeUtc;
         string timeTakenString = timeTaken.Hours > 0 ? $"{timeTaken.Hours} hours, " : "" + $"{timeTaken.Minutes} minutes and {timeTaken.Seconds} seconds";
 
         if ( serverIdentifier == "" ) // Only SQL Server backups provide a server identifier
-            WriteLog( LogPath, $"Directory Backups Completed in {timeTakenString}.\r\n" ); // .{timeTaken.Milliseconds.ToString( "D3" )}
+            WriteLog( $"Directory Backups Completed in {timeTakenString}.\r\n" ); // .{timeTaken.Milliseconds.ToString( "D3" )}
         else
-            WriteLog( LogPath, $"SQL Server Backup of user databases on the {serverIdentifier} instance completed in {timeTakenString}.\r\n" ); // .{timeTaken.Milliseconds.ToString( "D3" )}
+            WriteLog( $"SQL Server Backup of user databases on the {serverIdentifier} instance completed in {timeTakenString}.\r\n" ); // .{timeTaken.Milliseconds.ToString( "D3" )}
     }
 
+    /// <summary>
+    /// Changes LogPath to an instance-specific log file name for database backups
+    /// </summary>
+    /// <param name="instance">The name of the SQL Server instance</param>
     private static void NameLogFileForInstance( SqlServerInstance instance )
     {
         // If we have user databases, log progress in an instance-specific log file
@@ -843,10 +1028,14 @@ internal static class Functions
         if ( instance.InstanceName != "" )
             instanceFileName = $"Databases {instance.ServerName.Replace( "(", "" ).Replace( ")", "" )}({instance.InstanceName}).log"; // Log file for database backups
 
-        WriteLog( LogPath, $"Individual database backup details will be logged in {instanceFileName}" );
+        WriteLog( $"Individual database backup details will be logged in {instanceFileName}" );
         LogPath = $"{LogFileDirectory}\\{instanceFileName}";
     }
 
+    /// <summary>
+    /// Returns a list of active DirectoryToBackup entries from the database
+    /// </summary>
+    /// <returns>A list of active DirectoryToBackup entries</returns>
     internal static List<DirectoryToBackup> ReadDirectoriesToBackup( )
     {
         using DatabaseContext dbContext = new DatabaseContext( );
@@ -856,6 +1045,14 @@ internal static class Functions
                 .ToList( );
     }
 
+    /// <summary>
+    /// Sets directory permissions using ICACLS
+    /// </summary>
+    /// <param name="directoryName">The directory to set permissions for</param>
+    /// <param name="domain">The computer or domain name of the user account</param>
+    /// <param name="userName">The user name</param>
+    /// <param name="error">Returns any error messages</param>
+    /// <returns>True if completed successfully, otherwise false</returns>
     internal static bool SetDirectoryPermissions( string directoryName, string domain, string userName, out string error )
     {
         // icacls \"D:\\SQLDumps\\FasterBackup\" /GRANT \"NT SERVICE\\MSSQLSERVER\":(OI)(CI)(F)
@@ -885,55 +1082,61 @@ internal static class Functions
         return true;
     }
 
-    internal static void StartService( string serviceName, string LogPath, int timeoutMilliseconds = 10 * 1000 )
-    {
-        ServiceController service = new ServiceController( serviceName );
-        try
-        {
-            if ( service.Status == ServiceControllerStatus.Running )
-            {
-                WriteLog( LogPath, $"{serviceName} service is already running." );
-                return;
-            }
+    //internal static void StartService( string serviceName, string LogPath, int timeoutMilliseconds = 10 * 1000 )
+    //{
+    //    ServiceController service = new ServiceController( serviceName );
+    //    try
+    //    {
+    //        if ( service.Status == ServiceControllerStatus.Running )
+    //        {
+    //            WriteLog( $"{serviceName} service is already running." );
+    //            return;
+    //        }
 
-            TimeSpan timeout = TimeSpan.FromMilliseconds( timeoutMilliseconds );
+    //        TimeSpan timeout = TimeSpan.FromMilliseconds( timeoutMilliseconds );
 
-            service.Start( );
-            service.WaitForStatus( ServiceControllerStatus.Running, timeout );
+    //        service.Start( );
+    //        service.WaitForStatus( ServiceControllerStatus.Running, timeout );
 
-            WriteLog( LogPath, $"{serviceName} service started successfully." );
-        }
-        catch ( Exception ex )
-        {
-            WriteLog( LogPath, $"Error starting service: {ex.Message}" );
-        }
-    }
+    //        WriteLog( $"{serviceName} service started successfully." );
+    //    }
+    //    catch ( Exception ex )
+    //    {
+    //        WriteLog( $"Error starting service: {ex.Message}" );
+    //    }
+    //}
 
-    internal static void StopService( string serviceName, string LogPath, int timeoutMilliseconds = 10 * 1000 )
-    {
-        ServiceController service = new ServiceController( serviceName );
+    //internal static void StopService( string serviceName, string LogPath, int timeoutMilliseconds = 10 * 1000 )
+    //{
+    //    ServiceController service = new ServiceController( serviceName );
 
-        try
-        {
-            if ( service.Status == ServiceControllerStatus.Stopped )
-            {
-                WriteLog( LogPath, $"{serviceName} service is already stopped." );
-                return;
-            }
+    //    try
+    //    {
+    //        if ( service.Status == ServiceControllerStatus.Stopped )
+    //        {
+    //            WriteLog( $"{serviceName} service is already stopped." );
+    //            return;
+    //        }
 
-            TimeSpan timeout = TimeSpan.FromMilliseconds( timeoutMilliseconds );
+    //        TimeSpan timeout = TimeSpan.FromMilliseconds( timeoutMilliseconds );
 
-            service.Stop( );
-            service.WaitForStatus( ServiceControllerStatus.Stopped, timeout );
+    //        service.Stop( );
+    //        service.WaitForStatus( ServiceControllerStatus.Stopped, timeout );
 
-            WriteLog( LogPath, $"{serviceName} service stopped successfully." );
-        }
-        catch ( Exception ex )
-        {
-            WriteLog( LogPath, $"Error stopping service: {ex.Message}" );
-        }
-    }
+    //        WriteLog( $"{serviceName} service stopped successfully." );
+    //    }
+    //    catch ( Exception ex )
+    //    {
+    //        WriteLog( $"Error stopping service: {ex.Message}" );
+    //    }
+    //}
 
+    /// <summary>
+    /// Take ownership of a directory using TAKEOWN
+    /// </summary>
+    /// <param name="directoryName">The full path of the directory</param>
+    /// <param name="error">Returns any error messages</param>
+    /// <returns>True if successful, otherwise false</returns>
     internal static bool TakeOwnership( string directoryName, out string error )
     {
         // takeown /F D:\SQLDumps\FasterBackup /R /D Y
@@ -963,12 +1166,16 @@ internal static class Functions
         return true;
     }
 
-    private static void UpdateRunCompletionTime( DirectoryToBackup directory )
+    /// <summary>
+    /// Sets the value of LastTimeCompleted for the specified DirectoryToBackup in the database to the current date and time in UTC
+    /// </summary>
+    /// <param name="directoryToBackup">The directoryToBackup entry to update</param>
+    private static void UpdateRunCompletionTime( DirectoryToBackup directoryToBackup )
     {
         // New 2026-02-02: Record the date and time completed in the database
         using DatabaseContext dbContext = new DatabaseContext( );
         DirectoryToBackup entryToUpdate = dbContext.DirectoriesToBackup
-                                            .First( f => f.Id == directory.Id );
+                                            .First( f => f.Id == directoryToBackup.Id );
         // Update the LastTimeRun field
         if ( entryToUpdate != null )
         {
@@ -979,6 +1186,10 @@ internal static class Functions
         return;
     }
 
+    /// <summary>
+    /// Sets the value of StartTime for the specified DirectoryToBackup in the database to the current date and time in UTC
+    /// </summary>
+    /// <param name="directoryToBackup">The directoryToBackup entry to update</param>
     private static void UpdateRunStartTime( DirectoryToBackup directory )
     {
         // New 2026-02-02: Record the date and time completed in the database
@@ -996,7 +1207,11 @@ internal static class Functions
         return;
     }
 
-    internal static void WriteLog( string LogPath, string message )
+    /// <summary>
+    /// Writes a log entry prefixed by the current date and time in GMT
+    /// </summary>
+    /// <param name="message">The text to add to the log file</param>
+    internal static void WriteLog( string message )
     {
         for ( int i = 0; i < 3; i++ )
         {
@@ -1020,13 +1235,34 @@ internal static class Functions
 
     #region Records
 
-    internal record SqlServerInstance( string ServiceName, string ServiceDisplayName, string ServerName, string InstanceName, WindowsUser ServiceAccount, bool IsClustered )
+    /// <summary>
+    /// Holds details of a SQL Server instance which has been identified on this machine
+    /// </summary>
+    /// <param name="ServiceName">The name of the Windows service (blank if a SqlLocalDb)</param>
+    /// <param name="ServiceDisplayName">The display name of the Windows service (blank if a SqlLocalDb)</param>
+    /// <param name="ServerName">The host name, "(LocalDB)" if a SqlLocalDb</param>
+    /// <param name="InstanceName">The instance name, blank for a Sql Server default instance</param>
+    /// <param name="ServiceAccount">The account under which the instance runs</param>
+    /// <param name="IsClustered">True if a clustered instance, default false</param>
+    internal record SqlServerInstance( string ServiceName, string ServiceDisplayName, string ServerName, string InstanceName, WindowsUser ServiceAccount, bool IsClustered = false )
     {
         internal WindowsUser ServiceAccount { get; set; } = ServiceAccount;
     }
 
+    /// <summary>
+    /// Holds details of a SQL Server data source as returned by SqlDataSourceEnumerator
+    /// </summary>
+    /// <param name="ServerName">The host/machine name</param>
+    /// <param name="InstanceName">The instance name</param>
+    /// <param name="IsClustered">True if a clustered instance, default false</param>
+    /// <param name="Version">The SQL Server version number</param>
     internal record SqlDataSource( string ServerName, string InstanceName, bool IsClustered, string Version = "" );
 
+    /// <summary>
+    /// Holds user account details with Domain/Computer and UserName as separate fields
+    /// </summary>
+    /// <param name="Domain">The Domain/Computer name</param>
+    /// <param name="UserName"></param>
     internal record WindowsUser( string Domain, string UserName )
     {
         internal string Domain { get; set; } = Domain;

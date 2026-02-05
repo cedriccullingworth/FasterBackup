@@ -1,0 +1,4 @@
+MigrationId,ProductVersion
+20260202113225_InitSqlite,10.0.2
+20260202121256_SetLastTimeRunAsNullable,10.0.2
+20260202130131_AddRunStartTime,10.0.2

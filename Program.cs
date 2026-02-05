@@ -6,6 +6,7 @@
 // This program MUST be run as Administrator: Find out why this doesn't currently seem to do so
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 
 using FasterBackup.Models;
@@ -14,9 +15,12 @@ using static FasterBackup.Functions;
 
 // TODO: Relative path for Sqlite db file?
 
+Debug.Print( AppDomain.CurrentDomain.BaseDirectory );
+
 #region Read Settings
 
-ApplicationDirectory = GetSetting( "ApplicationDirectory" ); // "D:\\Projects\\FasterBackup\\Production";
+ApplicationDirectory = Path.Combine( AppDomain.CurrentDomain.BaseDirectory[ 0..AppDomain.CurrentDomain.BaseDirectory.IndexOf( "bin" ) ], "Production" );  // Temporary, to allow the current value to be retrieved from the database
+ApplicationDirectory = GetSetting( "ApplicationDirectory" );
 DatabaseBackupDirectory = GetSetting( "DbBackupDirectory" );
 LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\FasterBackup\\Production\\Logs";
 LogFileDaysToKeep = Convert.ToInt32( GetSetting( "LogFileDaysToKeep" ) );
@@ -28,12 +32,12 @@ if ( !Directory.Exists( LogFileDirectory ) )
 
 #endregion Read Settings
 
-#region Delete older log files
+#region Delete expired log files
 
 DateTime oldestLogFileDateToKeep = DateTime.Today.AddDays( -LogFileDaysToKeep ); // LogFileDaysToKeep * 24 hours before midnight last night
 DeleteOldLogFiles( oldestLogFileDateToKeep );
 
-#endregion Delete older log files
+#endregion Delete expired log files
 
 //ArchiveExistingLogFiles( );
 
@@ -48,20 +52,20 @@ DeleteOldLogFiles( oldestLogFileDateToKeep );
 LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
 
 DateTime startTimeUtc = DateTime.UtcNow;
-WriteLog( LogPath, $"Finding SQL Server instances" );
+WriteLog( $"Finding SQL Server instances" );
 List<SqlServerInstance> servers = ListSqlServerInstances( );
 servers.AddRange( ListLocalDBInstances( out string error ) );
-WriteLog( LogPath, "Finished finding SQL Server instances\r\n" );
+WriteLog( "Finished finding SQL Server instances\r\n" );
 
 BackupSqlServerInstances( ref servers );
 
-WriteLog( LogPath, $"Finished all database backups" );
+WriteLog( $"Finished all database backups" );
 
 #endregion Back Up All User Databases on All Running SQL Server Instances
 
 #region Back up all directories marked as Active in DbSet DirectoriesToBackup
 
 List<DirectoryToBackup> backupList = ReadDirectoriesToBackup( );
-BackupDirectories( ref backupList, LogPath );
+BackupDirectories( ref backupList );
 
 #endregion Back up all directories marked as Active in DbSet DirectoriesToBackup

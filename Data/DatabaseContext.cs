@@ -1,5 +1,4 @@
-﻿using System;
-using System.IO;
+﻿using System.IO;
 
 using FasterBackup.Models;
 
@@ -9,8 +8,6 @@ namespace FasterBackup.Data;
 
 internal class DatabaseContext : DbContext
 {
-    private static string _applicationDirectory => AppDomain.CurrentDomain.BaseDirectory;
-
     private static string _connectionString = string.Empty;
 
     internal static string ConnectionString
@@ -24,11 +21,11 @@ internal class DatabaseContext : DbContext
                 //IConfigurationRoot configuration = builder.Build( );
                 //_connectionString = configuration.GetConnectionString( "SqliteConnection" ) ?? string.Empty;
 
-                if ( string.IsNullOrEmpty( _connectionString ) )
-                {
-                    string databasePath = Path.Combine( _applicationDirectory, "Data\\FasterBackup.sqlite" );
-                    _connectionString = $"Data Source={databasePath}";
-                }
+                //if ( string.IsNullOrEmpty( _connectionString ) )
+                //{
+                string databasePath = Path.Combine( Functions.ApplicationDirectory, "Data\\FasterBackup.sqlite" );
+                _connectionString = $"Data Source={databasePath}";
+                //}
             }
 
             return _connectionString;

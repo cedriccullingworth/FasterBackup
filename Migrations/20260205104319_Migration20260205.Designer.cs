@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace FasterBackup.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20260202113225_InitSqlite")]
-    partial class InitSqlite
+    [Migration("20260205104319_Migration20260205")]
+    partial class Migration20260205
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -35,8 +35,10 @@ namespace FasterBackup.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("LastTimeRun")
-                        .IsRequired()
+                    b.Property<string>("LastTimeCompleted")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastTimeStarted")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SourcePath")
