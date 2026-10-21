@@ -2,7 +2,8 @@
   "profiles": {
     "FasterBackup": {
       "commandName": "Project",
-      "runAsAdmin": true // This line is added/enabled  
+      "workingDirectory": "D:\\Projects\\FasterBackup\\Production",
+      "runAsAdmin": true
     }
   }
 }

@@ -34,6 +34,8 @@ internal static class Functions
 
     internal const string SQLITE_DATETIME = "yyyy-MM-dd HH:mm:ss.fff";
 
+    private const string ARCHIVE_DATETIME = "yyyy-MM-dd_HHmm"; // Seconds removed and hopefulluy made more readable
+
     #endregion Constants
 
     #region Properties
@@ -61,7 +63,24 @@ internal static class Functions
     #region Methods
 
     /// <summary>
-    /// Renames the existing log file by appending the current UTC date and time in "yyyyMMddTHHmmss" format before the .log extension, e.g. "Documents_20240101T235959.log".
+    /// Renames the existing backup file by appending the its UTC date and time in ARCHIVE_DATETIME format before the .log extension, e.g. "SBSNB2 master_20240101T235959.bak".
+    /// This allows keeping older backup files without overwriting them, subject to the DbBackupLifeDays setting (in the Settings table) which determines how long backup files are kept before they are deleted by DeleteExpiredDatabaseBackups.
+    /// The date and time are in UTC to avoid issues with daylight saving time changes and to have a consistent reference regardless of the local time zone of the machine running the backup.
+    /// </summary>
+    /// <param name="fileName">The name of the file to rename (archive)</param>
+    internal static void ArchiveExistingDatabaseBackup( string fileName )
+    {
+        if ( File.Exists( fileName ) )
+        {
+            // New: Use the file's last write time in UTC for the timestamp in the archived file name, to ensure it reflects the actual time of the log entries
+            FileSystemInfo info = new FileInfo( fileName );
+            string renamedFileName = fileName.Replace( ".bak", $"_{info.LastWriteTimeUtc.ToString( ARCHIVE_DATETIME )}.bak" );
+            File.Move( fileName, renamedFileName, true );
+        }
+    }
+
+    /// <summary>
+    /// Renames the existing log file by appending the existing file's UTC date and time in ARCHIVE_DATETIME format before the .log extension, e.g. "Documents_2024-01-01_2359.log".
     /// This allows keeping a history of log files without overwriting them.
     /// The date and time are in UTC to avoid issues with daylight saving time changes and to have a consistent reference regardless of the local time zone of the machine running the backup.
     /// </summary>
@@ -70,7 +89,9 @@ internal static class Functions
     {
         if ( File.Exists( fileName ) )
         {
-            string renamedFileName = fileName.Replace( ".log", $"_{DateTime.UtcNow:yyyyMMddTHHmmss}.log" );
+            // New: Use the file's last write time in UTC for the timestamp in the archived file name, to ensure it reflects the actual time of the log entries
+            FileSystemInfo info = new FileInfo( fileName );
+            string renamedFileName = fileName.Replace( ".log", $"_{info.LastWriteTimeUtc.ToString( ARCHIVE_DATETIME )}.log" );
             File.Move( fileName, renamedFileName, true );
         }
     }
@@ -89,7 +110,7 @@ internal static class Functions
                                           .ToArray( );
         foreach ( FileInfo logFile in logFiles )
         {
-            string renamedFileName = logFile.FullName.Replace( ".log", $"_{DateTime.UtcNow:yyyyMMddTHHmmss}.log" );
+            string renamedFileName = logFile.FullName.Replace( ".log", $"_{DateTime.UtcNow.ToString( ARCHIVE_DATETIME )}.log" );
             File.Move( logFile.FullName, renamedFileName, true );
         }
     }
@@ -115,12 +136,14 @@ internal static class Functions
         }
 
         NameLogFileForInstance( instance );
+        ArchiveExistingLogFile( LogPath );
 
         using ( SqlConnection connection = new SqlConnection( connectionString ) )
         {
             foreach ( string database in databases )
             {
                 string message = string.Empty;
+                DeleteExpiredDatabaseBackups( serverIdentifier, database, lifeTimeDays );
                 WriteLog( $"{serverIdentifier} {database}: SQL Server Backup started" );
 
                 // Actual backup logic is in BackupDatabase
@@ -154,13 +177,14 @@ internal static class Functions
             if ( connection.State != ConnectionState.Open )
                 connection.Open( );
 
-            string backupFilePath = $"{DatabaseBackupDirectory}\\{serverIdentifier.Replace( '\\', '-' )} {databaseName}.bak";
-            if ( serverIdentifier.StartsWith( "(LocalDB)" ) )
-                backupFilePath = $"{DatabaseBackupDirectory}\\{serverIdentifier.Replace( "\\", "" )} {databaseName}.bak";
+            string backupFilePath = $"{DatabaseBackupDirectory}\\{serverIdentifier.Replace( "\\", "" )} {databaseName}.bak";
+            //if ( serverIdentifier.StartsWith( "(LocalDB)" ) )
+            //    backupFilePath = $"{DatabaseBackupDirectory}\\{serverIdentifier.Replace( "\\", "" )} {databaseName}.bak";
+            ArchiveExistingDatabaseBackup( backupFilePath );
             string backupCommand = $"use master;\r\n";
             backupCommand += $"BACKUP DATABASE [{databaseName}] TO  DISK = N'{backupFilePath}' ";
             backupCommand += $"WITH  DESCRIPTION = N'{databaseName} scheduled database backup',  ";
-            backupCommand += $"RETAINDAYS = {lifeTimeDays}, NOFORMAT, ";
+            backupCommand += $"RETAINDAYS = {lifeTimeDays}, NOFORMAT, "; // No longer necessary; we now rename older backups with a timestamp.
 
             if ( File.Exists( $"{backupFilePath}" ) )
                 backupCommand += $"NOINIT, ";
@@ -250,11 +274,13 @@ internal static class Functions
                 _ => everyDay.Where( w => w != directoryToBackup.DayOfWeek ).ToArray( ), // Specific day
             };
 
+            string weekDay = ( (DayOfWeek)directoryToBackup.DayOfWeek ).ToString( );
             // Log the fact that we're backing up this directory because it doesn't have a current backup, not because of the day of week
             if ( ( DateTime.Today - lastRun ).TotalDays > 7 )
                 WriteLog( $"{directoryToBackup.SourcePath} will be backed up because no current backup log was found" );
             else if ( daysToSkip.Contains( (int)DateTime.Today.DayOfWeek ) && ( DateTime.Today - lastRun ).TotalDays < 7 )
             {
+
                 WriteLog( $"Skipping backup from \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\" as it is only scheduled to run on {(DayOfWeek)directoryToBackup.DayOfWeek}s" + ( ( lastRun.Year >= DateTime.Now.Year - 1 ) ? $" and was last run on {lastRun.DayOfWeek} {lastRun:m}." : "" ) );
                 continue;
             }
@@ -273,6 +299,7 @@ internal static class Functions
     private static bool BackupDirectory( DirectoryToBackup directoryToBackup )
     {
         string LogPath = GetLogFilePath( directoryToBackup );
+        ArchiveExistingLogFile( LogPath );
         DateTime startTimeUtc = DateTime.UtcNow;
         UpdateRunStartTime( directoryToBackup );
         WriteLog( $"Backing up \"{directoryToBackup.SourcePath}\" to \"{directoryToBackup.DestinationPath}\"" );
@@ -406,6 +433,19 @@ internal static class Functions
         }
 
         return result;
+    }
+
+    internal static void DeleteExpiredDatabaseBackups( string serverIdentifier, string databaseName, int backupLifeInDays )
+    {
+        // The original intention was to delte expired backups from backup sets, but it seems that that isn't possible.
+        // Database backups now get the same treatment as log files, i.e. existing are renamed before creating new ones, those older than
+        DateTime oldestDateToKeep = DateTime.Today.AddDays( -backupLifeInDays );
+        FileInfo[] logFilesToDelete = new DirectoryInfo( DatabaseBackupDirectory )
+                                            .GetFiles( $"{serverIdentifier.Replace( "\\", "" )} {databaseName}*.bak" )
+                                            .Where( w => w.LastWriteTimeUtc < oldestDateToKeep )
+                                            .ToArray( );
+        foreach ( FileInfo file in logFilesToDelete )
+            file.Delete( );
     }
 
     // oldestDateToKeep is calculated using the setting "LogFileDaysToKeep" in table Settings
@@ -953,6 +993,9 @@ internal static class Functions
                                                 Version: row[ "Version" ].ToString( ) ?? "" ) );
         }
 
+        if ( dataSources.Count == 0 )
+            WriteLog( $"No SQL Server instances were identified by SqlDataSourceEnumerator. This may result in no databases being backup up on this machine ({ServerName})." );
+
         List<SqlServerInstance> results = [];
         // Data Sources
         // "SqlDataSource { ServerName = SBSNB2, InstanceName = , IsClustered = False, Version = 16.0.1000.6 }"
@@ -963,15 +1006,28 @@ internal static class Functions
         // https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.getservices?view=net-9.0
         // Get a list of SQL Server Windows services
         IEnumerable<ServiceController> services = ServiceController.GetServices( )
-                                            .Where( service => service.ServiceName.StartsWith( "MSSQL$" ) || service.ServiceName.Equals( "MSSQLSERVER", StringComparison.OrdinalIgnoreCase ) );
+                                            .Where( service => service.ServiceName.StartsWith( "MSSQL$" ) || service.ServiceName.Equals( "MSSQLSERVER", StringComparison.OrdinalIgnoreCase ) )
+                                            // New: We do not include stopped services
+                                            .Where( service => service.Status == ServiceControllerStatus.Running ); // This app won't back up databases from stopped instances as it can't know the reasons for them being stopped
 
-        // Note that sourcing services from the ServiceController results means that only Sql Server instances running on the same computer as this application is running will be backed up (regardless of what SqlDataSourceEnumerator returned)
+        if ( dataSources.Count == 0 )
+            WriteLog( $"No running SQL Server instances were identified by in Windows Services. Start the SQL Server service(s) and run FasterBackup again if you want databases to be backed up." );
+
+        // Note that querying services from the ServiceController results means that only Sql Server instances running on the same computer as this application is running will be backed up (regardless of what SqlDataSourceEnumerator returned)
         foreach ( ServiceController service in services )
         {
             if ( service.ServiceName.StartsWith( "MSSQL$" ) || service.ServiceName.Equals( "MSSQLSERVER", StringComparison.OrdinalIgnoreCase ) )
             {
-                SqlDataSource sqlDataSource = dataSources.First( f => f.ServerName == Environment.MachineName && ( ( f.InstanceName == "" && service.ServiceName == "MSSQLSERVER" ) || service.ServiceName.Replace( "MSSQL$", "" ) == f.InstanceName ) );
-                results.Add( new SqlServerInstance( service.ServiceName, service.DisplayName, sqlDataSource.ServerName, sqlDataSource.InstanceName, GetServiceAccount( service.ServiceName, out string error ), sqlDataSource.IsClustered ) );
+                if ( dataSources.Count > 0 )
+                {
+                    SqlDataSource sqlDataSource = dataSources.First( f => f.ServerName == Environment.MachineName && ( ( f.InstanceName == "" && service.ServiceName == "MSSQLSERVER" ) || service.ServiceName.Replace( "MSSQL$", "" ) == f.InstanceName ) );
+                    results.Add( new SqlServerInstance( service.ServiceName, service.DisplayName, sqlDataSource.ServerName, sqlDataSource.InstanceName, GetServiceAccount( service.ServiceName, out string error ), sqlDataSource.IsClustered ) );
+                }
+                else
+                {
+                    // If we didn't get any data sources, create an instance with what we have from the service
+                    results.Add( new SqlServerInstance( service.ServiceName, service.DisplayName, Environment.MachineName, service.ServiceName.Replace( "MSSQL$", "" ) == "MSSQLSERVER" ? "" : service.ServiceName.Replace( "MSSQL$", "" ), GetServiceAccount( service.ServiceName, out string error ), false ) );
+                }
             }
         }
 
@@ -1043,6 +1099,22 @@ internal static class Functions
                 .Where( w => w.Active == 1 )
                 .OrderBy( o => o.Id )
                 .ToList( );
+    }
+
+    internal static void CreateRestorePoint( string description )
+    {
+        ManagementScope oScope = new ManagementScope( "\\\\localhost\\root\\default" );
+        ManagementPath oPath = new ManagementPath( "SystemRestore" );
+        ObjectGetOptions oGetOp = new ObjectGetOptions( );
+        ManagementClass oProcess = new ManagementClass( oScope, oPath, oGetOp );
+
+        ManagementBaseObject oInParams = oProcess.GetMethodParameters( "CreateRestorePoint" );
+        oInParams[ "Description" ] = description;
+        oInParams[ "RestorePointType" ] = 12; // MODIFY_SETTINGS
+        oInParams[ "EventType" ] = 100;
+
+        ManagementBaseObject oOutParams =
+             oProcess.InvokeMethod( "CreateRestorePoint", oInParams, null );
     }
 
     /// <summary>

@@ -6,8 +6,8 @@
 // This program MUST be run as Administrator: Find out why this doesn't currently seem to do so
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
+using System.Linq;
 
 using FasterBackup.Models;
 
@@ -15,57 +15,94 @@ using static FasterBackup.Functions;
 
 // TODO: Relative path for Sqlite db file?
 
-Debug.Print( AppDomain.CurrentDomain.BaseDirectory );
-
 #region Read Settings
 
-ApplicationDirectory = Path.Combine( AppDomain.CurrentDomain.BaseDirectory[ 0..AppDomain.CurrentDomain.BaseDirectory.IndexOf( "bin" ) ], "Production" );  // Temporary, to allow the current value to be retrieved from the database
-ApplicationDirectory = GetSetting( "ApplicationDirectory" );
-DatabaseBackupDirectory = GetSetting( "DbBackupDirectory" );
-LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\FasterBackup\\Production\\Logs";
-LogFileDaysToKeep = Convert.ToInt32( GetSetting( "LogFileDaysToKeep" ) );
+// Lose these initial settings
+//Console.WriteLine( Path.Combine( AppDomain.CurrentDomain.BaseDirectory[ 0..AppDomain.CurrentDomain.BaseDirectory.IndexOf( "bin" ) ], "Production" ) );
+ApplicationDirectory = @"D:\Projects\FasterBackup\Production"; // Temporary, to allow the current value to be retrieved from the database
+if ( AppDomain.CurrentDomain.BaseDirectory.IndexOf( "bin" ) > 0 )
+    ApplicationDirectory = Path.Combine( AppDomain.CurrentDomain.BaseDirectory[ 0..AppDomain.CurrentDomain.BaseDirectory.IndexOf( "bin" ) ], "Production" );  // Temporary, to allow the current value to be retrieved from the database
+LogPath = $"{ApplicationDirectory}\\FasterBackupGeneral.log"; // Log file for database backups
 
-if ( !Directory.Exists( LogFileDirectory ) )
+try
 {
-    Directory.CreateDirectory( LogFileDirectory );
+    ApplicationDirectory = GetSetting( "ApplicationDirectory" );
+    DatabaseBackupDirectory = GetSetting( "DbBackupDirectory" );
+    LogFileDirectory = GetSetting( "LogFileDirectory" ); // "D:\\Projects\\FasterBackup\\Production\\Logs";
+    LogFileDaysToKeep = Convert.ToInt32( GetSetting( "LogFileDaysToKeep" ) );
+
+    if ( !Directory.Exists( LogFileDirectory ) )
+    {
+        Directory.CreateDirectory( LogFileDirectory );
+    }
+
+    #endregion Read Settings
+
+    #region Delete expired log files
+
+    DateTime oldestLogFileDateToKeep = DateTime.Today.AddDays( -LogFileDaysToKeep ); // LogFileDaysToKeep * 24 hours before midnight last night
+    DeleteOldLogFiles( oldestLogFileDateToKeep );
+
+    #endregion Delete expired log files
+
+    #region Create a restore point
+
+    LogPath = $"{LogFileDirectory}\\CreateRestorePoint.log";
+    // Delete existing
+    if ( File.Exists( LogPath ) )
+        File.Delete( LogPath );
+    string restorePointName = $"FasterBackup: Daily Restore Point {DateTime.Now.ToString( "yyyy-MM-dd HH:mm:ss" )}";
+    WriteLog( $"Creating restore point '{restorePointName}'" );
+    CreateRestorePoint( restorePointName );
+    WriteLog( $"Restore point creation completed" );
+
+    #endregion Create a restore point
+
+    //ArchiveExistingLogFiles( );
+
+    /* The master, msdb, model and tempdb databases are not backed up by this app */
+
+    #region Back Up All User Databases on All Running SQL Server Instances
+
+    /*
+     * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
+     * The backup files are named <DatabaseName>.bak
+    */
+    LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
+    ArchiveExistingLogFile( LogPath );
+
+    DateTime startTimeUtc = DateTime.UtcNow;
+    WriteLog( $"Finding SQL Server instances" );
+    List<SqlServerInstance> servers = ListSqlServerInstances( );
+
+    string serverIdentifier = Environment.MachineName;
+    if ( servers.Any( ) )
+    {
+        serverIdentifier = servers.First( f => f.InstanceName == "" ).ServerName;
+    }
+
+    servers.AddRange( ListLocalDBInstances( out string error ) );
+    WriteLog( "Finished finding SQL Server instances\r\n" );
+
+    // TODO: Uncomment
+    //if ( servers.Any( ) )
+    //{
+    //    BackupSqlServerInstances( ref servers );
+    //    WriteLog( $"Finished all database backups" );
+    //}
+
+    #endregion Back Up All User Databases on All Running SQL Server Instances
+
+    #region Back up all directories marked as Active in DbSet DirectoriesToBackup
+
+    List<DirectoryToBackup> backupList = ReadDirectoriesToBackup( );
+    BackupDirectories( ref backupList );
+
+    #endregion Back up all directories marked as Active in DbSet DirectoriesToBackup
 }
-
-#endregion Read Settings
-
-#region Delete expired log files
-
-DateTime oldestLogFileDateToKeep = DateTime.Today.AddDays( -LogFileDaysToKeep ); // LogFileDaysToKeep * 24 hours before midnight last night
-DeleteOldLogFiles( oldestLogFileDateToKeep );
-
-#endregion Delete expired log files
-
-//ArchiveExistingLogFiles( );
-
-/* The master, msdb, model and tempdb databases are not backed up by this app */
-
-#region Back Up All User Databases on All Running SQL Server Instances
-
-/*
- * Databases are backed up into the folder specified in Setting DbBackupDirectory. The same directory or its parent needs to be included in DirectoriesToBackup for RoboCopy to back them up to their final destination.
- * The backup files are named <DatabaseName>.bak
-*/
-LogPath = $"{LogFileDirectory}\\Databases.log"; // Log file for database backups
-
-DateTime startTimeUtc = DateTime.UtcNow;
-WriteLog( $"Finding SQL Server instances" );
-List<SqlServerInstance> servers = ListSqlServerInstances( );
-servers.AddRange( ListLocalDBInstances( out string error ) );
-WriteLog( "Finished finding SQL Server instances\r\n" );
-
-BackupSqlServerInstances( ref servers );
-
-WriteLog( $"Finished all database backups" );
-
-#endregion Back Up All User Databases on All Running SQL Server Instances
-
-#region Back up all directories marked as Active in DbSet DirectoriesToBackup
-
-List<DirectoryToBackup> backupList = ReadDirectoriesToBackup( );
-BackupDirectories( ref backupList );
-
-#endregion Back up all directories marked as Active in DbSet DirectoriesToBackup
+catch ( Exception ex )
+{
+    Console.WriteLine( ex );
+    WriteLog( $"ERROR! {ex.Message}" );
+    Console.ReadLine( );
+}
